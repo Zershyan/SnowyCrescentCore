@@ -45,9 +45,10 @@ public final class MessageQueueManager {
     }
 
     public static void onServerStopped(MinecraftServer server) {
-        MessageQueueRuntime runtime = SERVER_RUNTIMES.remove(server);
+        MessageQueueRuntime runtime = SERVER_RUNTIMES.get(server);
         if (runtime != null) {
             runtime.clear();
+            SERVER_RUNTIMES.remove(server, runtime);
         }
     }
 
@@ -61,6 +62,9 @@ public final class MessageQueueManager {
 
     private static MessageQueueRuntime getOrCreateServerRuntime(MinecraftServer server) {
         synchronized (SERVER_RUNTIMES) {
+            if (server.isStopped()) {
+                throw new IllegalStateException("Message queues are unavailable for a stopped server");
+            }
             return SERVER_RUNTIMES.computeIfAbsent(server, ignored -> new MessageQueueRuntime(true));
         }
     }

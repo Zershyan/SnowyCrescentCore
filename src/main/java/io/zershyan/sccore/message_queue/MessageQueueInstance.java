@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -37,12 +38,18 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
     private final CopyOnWriteArrayList<SubscriptionEntry<T>> immediateConsumers = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<SubscriptionEntry<T>> tickConsumers = new CopyOnWriteArrayList<>();
 
-    private volatile @Nullable Runnable dirtyCallback;
+    private final BooleanSupplier generationClosed;
+    private final @Nullable AtomicBoolean persistenceDirty;
     private int roundRobinCursor;
 
-    MessageQueueInstance(ResourceLocation id, MessageQueueType<T> type) {
+    MessageQueueInstance(
+            ResourceLocation id, MessageQueueType<T> type, BooleanSupplier generationClosed,
+            @Nullable AtomicBoolean persistenceDirty
+    ) {
         this.id = Objects.requireNonNull(id, "id");
         this.type = Objects.requireNonNull(type, "type");
+        this.generationClosed = generationClosed;
+        this.persistenceDirty = persistenceDirty;
     }
 
     @Override
@@ -67,6 +74,9 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
         }
 
         synchronized (lock) {
+            if (generationClosed.getAsBoolean()) {
+                return false;
+            }
             ArrayDeque<T> deque = partitions.get(partitionKey);
             if (deque == null) {
                 if (type.maxPartitions() > 0 && partitions.size() >= type.maxPartitions()) {
@@ -81,9 +91,8 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
                 deque.pollFirst();
             }
             deque.addLast(message);
+            markDirty();
         }
-
-        markDirty();
         if (hasMatchingConsumer(immediateConsumers, partitionKey)) {
             dispatchImmediate(partitionKey);
         }
@@ -134,9 +143,8 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
             if (deque.isEmpty()) {
                 partitions.remove(partitionKey);
             }
+            markDirty();
         }
-
-        markDirty();
         return List.copyOf(drained);
     }
 
@@ -157,13 +165,11 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
     @Override
     public void clear(String partitionKey) {
         Objects.requireNonNull(partitionKey, "partitionKey");
-        boolean removed;
         synchronized (lock) {
             ArrayDeque<T> deque = partitions.remove(partitionKey);
-            removed = deque != null && !deque.isEmpty();
-        }
-        if (removed) {
-            markDirty();
+            if (deque != null && !deque.isEmpty()) {
+                markDirty();
+            }
         }
     }
 
@@ -194,13 +200,11 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
 
     @Override
     public void clearAll() {
-        boolean hadData;
         synchronized (lock) {
-            hadData = !partitions.isEmpty();
-            partitions.clear();
-        }
-        if (hadData) {
-            markDirty();
+            if (!partitions.isEmpty()) {
+                partitions.clear();
+                markDirty();
+            }
         }
     }
 
@@ -294,10 +298,6 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
         roundRobinCursor = keys.isEmpty() ? 0 : index;
     }
 
-    void bindDirtyCallback(@Nullable Runnable callback) {
-        this.dirtyCallback = callback;
-    }
-
     Map<String, List<T>> snapshotForSave() {
         synchronized (lock) {
             if (partitions.isEmpty()) {
@@ -356,13 +356,12 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
     }
 
     /**
-     * 生命周期结束时清空内存数据与订阅；先解绑脏回调避免修改已落盘存档。
+     * 生命周期结束时释放队列中的消息和订阅。
      */
     void shutdown() {
-        this.dirtyCallback = null;
-        immediateConsumers.clear();
-        tickConsumers.clear();
         synchronized (lock) {
+            invalidateSubscriptions(immediateConsumers);
+            invalidateSubscriptions(tickConsumers);
             partitions.clear();
             dispatchingPartitions.clear();
             roundRobinCursor = 0;
@@ -374,29 +373,38 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
             DeliveryMode mode,
             QueueConsumer<T> consumer
     ) {
-        CopyOnWriteArrayList<SubscriptionEntry<T>> target =
-                mode == DeliveryMode.IMMEDIATE ? immediateConsumers : tickConsumers;
-        SubscriptionEntry<T> entry = new SubscriptionEntry<>(partitionKey, consumer, target);
-        target.add(entry);
-        return entry;
+        synchronized (lock) {
+            if (generationClosed.getAsBoolean()) {
+                throw new IllegalStateException("Message queue " + id + " has been shut down");
+            }
+            CopyOnWriteArrayList<SubscriptionEntry<T>> target =
+                    mode == DeliveryMode.IMMEDIATE ? immediateConsumers : tickConsumers;
+            SubscriptionEntry<T> entry = new SubscriptionEntry<>(partitionKey, consumer, target, generationClosed);
+            target.add(entry);
+            return entry;
+        }
+    }
+
+    private static <T> void invalidateSubscriptions(CopyOnWriteArrayList<SubscriptionEntry<T>> subscriptions) {
+        subscriptions.forEach(SubscriptionEntry::deactivate);
+        subscriptions.clear();
     }
 
     private @Nullable T pollInternal(String partitionKey) {
-        T message;
         synchronized (lock) {
             ArrayDeque<T> deque = partitions.get(partitionKey);
             if (deque == null) {
                 return null;
             }
-            message = deque.pollFirst();
+            T message = deque.pollFirst();
             if (deque.isEmpty()) {
                 partitions.remove(partitionKey);
             }
+            if (message != null) {
+                markDirty();
+            }
+            return message;
         }
-        if (message != null) {
-            markDirty();
-        }
-        return message;
     }
 
     private void dispatchImmediate(String partitionKey) {
@@ -444,9 +452,8 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
     }
 
     private void markDirty() {
-        Runnable callback = this.dirtyCallback;
-        if (callback != null) {
-            callback.run();
+        if (persistenceDirty != null) {
+            persistenceDirty.set(true);
         }
     }
 
@@ -482,32 +489,39 @@ final class MessageQueueInstance<T> implements MessageQueue<T> {
         private final @Nullable String partitionKey;
         private final QueueConsumer<T> consumer;
         private final CopyOnWriteArrayList<SubscriptionEntry<T>> owner;
+        private final BooleanSupplier generationClosed;
         private final AtomicBoolean active = new AtomicBoolean(true);
 
         private SubscriptionEntry(
                 @Nullable String partitionKey,
                 QueueConsumer<T> consumer,
-                CopyOnWriteArrayList<SubscriptionEntry<T>> owner
+                CopyOnWriteArrayList<SubscriptionEntry<T>> owner,
+                BooleanSupplier generationClosed
         ) {
             this.partitionKey = partitionKey;
             this.consumer = consumer;
             this.owner = owner;
+            this.generationClosed = generationClosed;
         }
 
         private boolean matches(String targetPartition) {
-            return active.get() && (partitionKey == null || partitionKey.equals(targetPartition));
+            return isActive() && (partitionKey == null || partitionKey.equals(targetPartition));
         }
 
         @Override
         public boolean isActive() {
-            return active.get();
+            return active.get() && !generationClosed.getAsBoolean();
         }
 
         @Override
         public void unsubscribe() {
-            if (active.compareAndSet(true, false)) {
+            if (deactivate()) {
                 owner.remove(this);
             }
+        }
+
+        private boolean deactivate() {
+            return active.compareAndSet(true, false);
         }
     }
 }

@@ -15,6 +15,7 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -116,6 +117,15 @@ final class MessageQueueSavedData extends SavedData {
         if (!restored.isEmpty()) {
             runtime.getOrCreateQueue(type).restoreFromSavedData(restored);
         }
+    }
+
+    @Override
+    public void save(@NotNull File file, HolderLookup.@NotNull Provider registries) {
+        // 先取走当前标记，保存快照期间发生的修改留给下次保存。
+        if (runtime.consumeDirtyFlag()) {
+            setDirty();
+        }
+        super.save(file, registries);
     }
 
     @Override

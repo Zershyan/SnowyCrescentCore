@@ -19,6 +19,9 @@ import java.util.function.Consumer;
  * {@link DeliveryMode#IMMEDIATE} 消费者，消息入队后会立刻排空并投递给全部匹配的即时消费者；
  * 否则消息留在队列中，可手动拉取或交由 {@link DeliveryMode#TICK} 消费者在主线程 Tick 阶段按限流轮询消费。</p>
  *
+ * <p>运行时开始清理时，已有订阅失效。旧队列拒绝入队（返回 {@code false}），
+ * 也不再接受订阅（抛出 {@link IllegalStateException}）。请从新的运行时获取队列。</p>
+ *
  * @param <T> 队列承载的消息类型
  */
 public interface MessageQueue<T> {
