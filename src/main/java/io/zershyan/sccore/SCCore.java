@@ -2,12 +2,14 @@ package io.zershyan.sccore;
 
 
 import io.zershyan.sccore.compat.SCCCompatFactory;
-import io.zershyan.sccore.registry.config.StartupConfig;
 import io.zershyan.sccore.example.animation.ExampleAnimations;
+import io.zershyan.sccore.example.message_queue.ExampleMessageQueues;
 import io.zershyan.sccore.example.patchouli.ExamplePatchouli;
 import io.zershyan.sccore.registry.SCCCommands;
 import io.zershyan.sccore.registry.SCCConfigs;
 import io.zershyan.sccore.registry.SCCPackets;
+import io.zershyan.sccore.registry.SCCRegistries;
+import io.zershyan.sccore.registry.config.StartupConfig;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -30,14 +32,17 @@ public class SCCore {
         SCCPackets.doRegister(modEventBus);
         SCCConfigs.doRegister(modContainer);
         SCCCommands.doRegister(modEventBus);
+        SCCRegistries.doRegister(modEventBus);
         SCCCompatFactory.register(neoEventBus, modEventBus);
 
         boolean needExample = !FMLEnvironment.production && StartupConfig.enableExample.get();
         if (needExample) {
             ExampleAnimations.doRegister(neoEventBus);
             ExamplePatchouli.doRegister(neoEventBus, modEventBus);
+            ExampleMessageQueues.doRegister(neoEventBus, modEventBus);
             if (dist.isClient()) {
                 ExampleAnimations.doRegisterClient(neoEventBus);
+                ExampleMessageQueues.doRegisterClient(neoEventBus);
             }
         }
     }
