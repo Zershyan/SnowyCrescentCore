@@ -12,22 +12,24 @@ import io.zershyan.sccore.compat.animation.network.data.MovementAnimationTickDat
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Map;
 import java.util.Optional;
 
-@EventBusSubscriber(modid = SCCore.MODID, value = Dist.CLIENT)
 public class AnimationPlayerHandler {
     private static KeyframeAnimationPlayer currentAnimation;
     private static ResourceLocation currentAnimationId;
     private static int lastSentTick = Integer.MIN_VALUE;
 
-    @SubscribeEvent
+    public static void doRegister(IEventBus gameBus) {
+        gameBus.addListener(AnimationPlayerHandler::sendAnimationTick);
+        gameBus.addListener(AnimationPlayerHandler::checkValidAnimation);
+        gameBus.addListener(AnimationPlayerHandler::clearStopAnimation);
+    }
+
     public static void sendAnimationTick(ClientTickEvent.Pre event) {
         try {
             Minecraft instance = Minecraft.getInstance();
@@ -53,7 +55,6 @@ public class AnimationPlayerHandler {
         }
     }
 
-    @SubscribeEvent
     public static void checkValidAnimation(ClientTickEvent.Post event) {
         try {
             Minecraft instance = Minecraft.getInstance();
@@ -71,7 +72,6 @@ public class AnimationPlayerHandler {
         }
     }
 
-    @SubscribeEvent
     public static void clearStopAnimation(ClientTickEvent.Pre event) {
         try {
             Minecraft instance = Minecraft.getInstance();
