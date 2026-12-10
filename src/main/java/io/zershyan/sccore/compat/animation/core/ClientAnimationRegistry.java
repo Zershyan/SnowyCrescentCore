@@ -236,8 +236,12 @@ public class ClientAnimationRegistry {
     @Nullable
     public static KeyframeAnimation getKeyframeAnimation(ResourceLocation location) {
         Animation animation = getAnimation(location);
-        if (animation == null) return null;
-        IPlayable playable = PlayerAnimationRegistry.getAnimation(animation.animationLocation());
+        return animation == null ? null : getKeyframes(animation);
+    }
+
+    @Nullable
+    public static KeyframeAnimation getKeyframes(Animation definition) {
+        IPlayable playable = PlayerAnimationRegistry.getAnimation(definition.animationLocation());
         return playable instanceof KeyframeAnimation keyframe ? keyframe : null;
     }
 

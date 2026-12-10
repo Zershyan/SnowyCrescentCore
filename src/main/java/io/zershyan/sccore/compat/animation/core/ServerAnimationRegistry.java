@@ -134,7 +134,7 @@ public class ServerAnimationRegistry {
      * 统一查询服务端动画：先查服务端注册表，再查同步动画工厂。
      *
      * <p>服务端只有注册表，客户端两者都有（注册表在客户端进程通常为空），
-     * 因此两端用同一方法都能拿到带 AABB 与相机数据的服务端定义。</p>
+     * 因此两端用同一方法都能拿到带 AABB 数据的服务端定义。</p>
      *
      * @param animationLocation 动画资源位置
      * @return 服务端动画实例，不存在则返回 {@code null}
