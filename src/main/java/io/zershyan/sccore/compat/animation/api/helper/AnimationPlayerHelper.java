@@ -9,10 +9,12 @@ import dev.kosmx.playerAnim.core.util.Ease;
 import dev.kosmx.playerAnim.minecraftApi.PlayerAnimationAccess;
 import io.zershyan.sccore.compat.animation.api.SCCAnimationApi;
 import io.zershyan.sccore.compat.animation.core.ClientAnimationRegistry;
+import io.zershyan.sccore.compat.animation.data.Animation;
 import io.zershyan.sccore.util.mixin.playeranimator.IMixinKeyframeAnimationPlayer;
 import io.zershyan.sccore.compat.animation.registry.attachment.PlayerAnimations;
 import io.zershyan.sccore.datagen.lang.SCCKeyLang;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
@@ -152,16 +154,25 @@ public class AnimationPlayerHelper {
         ModifierLayer<IAnimation> modifierLayer = (ModifierLayer<IAnimation>) PlayerAnimationAccess
                 .getPlayerAssociatedData(player).get(layer);
         if (modifierLayer == null) return;
-        KeyframeAnimationPlayer iAnimation = null;
+        KeyframeAnimationPlayer keyframePlayer = null;
+        boolean defaultThirdPerson = false;
         if (animation != null) {
-            KeyframeAnimation keyframeAnimation = ClientAnimationRegistry.getKeyframeAnimation(animation);
-            if (keyframeAnimation != null) {
-                iAnimation = new KeyframeAnimationPlayer(keyframeAnimation);
-            } else if (ClientAnimationRegistry.getAnimation(animation) != null) {
-                reportMissingResource(layer, animation);
+            Animation definition = ClientAnimationRegistry.getAnimation(animation);
+            if (definition != null) {
+                KeyframeAnimation keyframes = ClientAnimationRegistry.getKeyframes(definition);
+                if (keyframes != null) {
+                    keyframePlayer = new KeyframeAnimationPlayer(keyframes);
+                    defaultThirdPerson = definition.defaultThirdPerson();
+                } else {
+                    reportMissingResource(layer, animation);
+                }
             }
         }
-        modifierLayer.replaceAnimationWithFade(AbstractFadeModifier.standardFadeIn(fadeLength, ease), iAnimation, true);
+        modifierLayer.replaceAnimationWithFade(AbstractFadeModifier.standardFadeIn(fadeLength, ease), keyframePlayer, true);
+        if (defaultThirdPerson) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (player == minecraft.player) minecraft.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+        }
     }
 
     private void reportMissingResource(ResourceLocation layer, ResourceLocation animation) {
