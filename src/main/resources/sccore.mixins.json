@@ -11,10 +11,9 @@
 	],
 	"client": [
 		"playeranimator.client.MixinCamera",
-		"playeranimator.client.MixinEntity",
 		"playeranimator.client.MixinFactoryHolder",
-		"playeranimator.client.MixinHumanoidModel",
 		"playeranimator.client.MixinKeyframeAnimationPlayer",
+		"playeranimator.client.MixinPlayerRenderer",
 		"sccore.client.MixinMinecraft"
 	],
 	"injectors": {
