@@ -1,0 +1,498 @@
+package io.zershyan.sccore.cinematics.client;
+
+import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.api.cinematics.CinematicAnchor;
+import io.zershyan.sccore.api.cinematics.CinematicAnimationEvent;
+import io.zershyan.sccore.api.cinematics.CinematicLifecycleEvent.EndReason;
+import io.zershyan.sccore.api.cinematics.CinematicScene;
+import io.zershyan.sccore.api.cinematics.CinematicScene.SkipMode;
+import io.zershyan.sccore.cinematics.CinematicClock;
+import io.zershyan.sccore.cinematics.CinematicJson;
+import io.zershyan.sccore.cinematics.CinematicPresentation;
+import io.zershyan.sccore.cinematics.CinematicPresentation.TargetRef;
+import io.zershyan.sccore.cinematics.CinematicSampler;
+import io.zershyan.sccore.cinematics.CinematicSampler.Pose;
+import io.zershyan.sccore.cinematics.CinematicSampler.Target;
+import io.zershyan.sccore.cinematics.CinematicSampler.View;
+import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
+import io.zershyan.sccore.cinematics.CinematicVisuals;
+import io.zershyan.sccore.cinematics.CinematicValidation;
+import io.zershyan.sccore.cinematics.network.CinematicPackets;
+import io.zershyan.sccore.cinematics.network.CinematicPackets.*;
+import net.minecraft.client.Camera;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.RenderNameTagEvent;
+import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+final class CinematicController {
+    static final CinematicController INSTANCE = new CinematicController();
+    private static final int MISSING_GRACE = 12;
+    private @Nullable Playback current;
+    private @Nullable CinematicLocalPreview preview;
+    private @Nullable UUID rejected;
+    private int tick;
+
+    private CinematicController() {
+    }
+
+    void receive(ToClient packet) {
+        switch (packet.message()) {
+            case Prepare prepare -> prepare(packet, prepare);
+            case Clock clock -> {
+                Playback playback = accept(packet);
+                if (playback == null) return;
+                playback.lastSync = tick;
+                if (playback.clock.revision() > clock.revision() || playback.seekEpoch > clock.seekEpoch()) return;
+                boolean sought = clock.seekEpoch() != playback.seekEpoch;
+                if (playback.effects != null) {
+                    if (sought) playback.effects.seek(clock.position());
+                    else if (clock.paused() && !playback.paused) playback.effects.stop();
+                }
+                playback.seekEpoch = clock.seekEpoch();
+                playback.paused = clock.paused();
+                if (playback.clock.synchronize(clock.revision(), clock.position(), clock.paused() ? 0 : clock.rate(), clock.latencyMillis())) {
+                    playback.targets.clear();
+                    playback.missingTicks = 0;
+                    playback.move = null;
+                    if (sought) playback.lastView = null;
+                }
+            }
+            case End end -> {
+                Playback playback = accept(packet);
+                if (playback != null) clear();
+                if (playback != null || packet.session().equals(rejected)) {
+                    rejected = null;
+                    showEnd(end.reason());
+                }
+            }
+            case ActorPose motion -> {
+                Playback playback = accept(packet);
+                if (playback == null) return;
+                Pose pose = motion.pose();
+                if (!CinematicValidation.validPosition(pose.position()) || !CinematicValidation.validAngle(pose.yaw())
+                        || !(Math.abs(pose.pitch()) <= 90) || motion.interpolationTicks() > 10) return;
+                LocalPlayer player = playback.player;
+                playback.move = new Movement(new Pose(player.position(), player.getYRot(), player.getXRot()), motion, tick);
+            }
+            case ActorAnimation motion -> NeoForge.EVENT_BUS.post(new CinematicAnimationEvent(new CinematicAnimationEvent.Cue(
+                    packet.session(), motion.actor(), motion.entityId(), motion.animation(), motion.revision(), motion.position(),
+                    motion.duration(), motion.rate(), motion.latencyMillis())));
+            case LeaveAudience ignored -> {
+                Playback playback = accept(packet);
+                if (playback != null) {
+                    playback.virtualActors.close();
+                    playback.stopEffects();
+                    playback.presentation = null;
+                    playback.skipMode = SkipMode.DISABLED;
+                    playback.votes = null;
+                    playback.targets.clear();
+                    playback.lastView = null;
+                    showEnd(EndReason.SKIPPED);
+                }
+            }
+            case VoteState votes -> {
+                Playback playback = accept(packet);
+                if (playback != null && playback.presentation != null) playback.votes = votes;
+            }
+        }
+    }
+
+    private void prepare(ToClient packet, Prepare prepare) {
+        if (packet.session().equals(rejected)) return;
+        if (current != null) {
+            if (!current.id.equals(packet.session())) refuse(packet.session());
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        if (player == null || level == null || !player.isAlive() || mc.getCameraEntity() != player
+                || !level.dimension().location().equals(prepare.dimension()) || prepare.duration() < 1
+                || prepare.duration() > CinematicValidation.MAX_DURATION || !CinematicValidation.validPosition(prepare.anchor().origin())
+                || !CinematicValidation.validAngle(prepare.anchor().yaw())) {
+            refuse(packet.session());
+            return;
+        }
+        try {
+            CinematicPresentation presentation = prepare.presentation().length == 0 ? null : CinematicJson.read(CinematicPresentation.CODEC, prepare.presentation());
+            if (presentation != null && presentation.duration() != prepare.duration()) {
+                refuse(packet.session());
+                return;
+            }
+            CinematicEditorClient.yieldToPlayback();
+            stopPreview();
+            current = new Playback(packet.session(), player, level, prepare.anchor(), prepare.duration(), presentation,
+                    prepare.skipMode(), packet.sequence(), tick);
+        } catch (IOException | RuntimeException e) {
+            SCCore.LOGGER.warn("无法解码过场镜头：{}", e.getMessage());
+            refuse(packet.session());
+        }
+    }
+
+    void advance() {
+        tick++;
+        Minecraft mc = Minecraft.getInstance();
+        var local = preview;
+        if (local != null && (mc.player != local.player || mc.level != local.level || !local.player.isAlive()
+                || mc.getCameraEntity() != local.player || !local.advance())) {
+            stopPreview();
+            CinematicEditorClient.previewLost(local.position());
+        }
+        Playback playback = current;
+        if (playback == null) return;
+        if (mc.player != playback.player || mc.level != playback.level || !playback.player.isAlive()
+                || mc.getCameraEntity() != playback.player) {
+            lose(playback);
+            return;
+        }
+        if (!playback.clock.started()) {
+            if (tick - playback.created >= CinematicPackets.PREPARE_TIMEOUT + 20) {
+                lose(playback);
+                return;
+            }
+            CinematicPresentation presentation = playback.presentation;
+            if (!playback.ready && (presentation == null || firstViewReady(playback, presentation))) {
+                playback.ready = true;
+                reply(playback.id, Reply.READY);
+            }
+            return;
+        }
+        if (tick - playback.lastSync >= CinematicPackets.SILENCE_TIMEOUT) {
+            lose(playback);
+            return;
+        }
+        playback.clock.advance();
+        double elapsed = playback.clock.elapsed(0);
+        if (elapsed >= 0 && !playback.started) {
+            playback.started = true;
+            KeyMapping.releaseAll();
+            var mode = mc.gameMode;
+            if (mode != null) mode.stopDestroyBlock();
+            playback.player.setSprinting(false);
+        }
+        if (playback.started && playback.presentation != null && !playback.paused && playback.effects != null) {
+            playback.effects.advance(Math.min(elapsed, playback.duration));
+        }
+        if (elapsed >= playback.duration + CinematicPackets.SYNC_INTERVAL) {
+            lose(playback);
+            return;
+        }
+        CinematicPresentation presentation = playback.presentation;
+        if (playback.started && presentation != null) {
+            View sample = sample(playback, presentation, Math.min(elapsed, playback.duration), 0);
+            if (sample == null || !loaded(playback.level, sample.position())) {
+                if (++playback.missingTicks >= MISSING_GRACE) lose(playback);
+            } else {
+                playback.missingTicks = 0;
+                playback.lastView = sample;
+            }
+        }
+    }
+
+    void advanceActor() {
+        Playback playback = current;
+        if (playback == null || !playback.started) return;
+        Movement movement = playback.move;
+        if (movement == null) return;
+        Pose from = movement.from();
+        ActorPose update = movement.update();
+        Pose to = update.pose();
+        double fraction = Math.clamp((double) (tick - movement.received() + 1) / Math.max(1, update.interpolationTicks()), 0, 1);
+        LocalPlayer player = playback.player;
+        Vec3 position = from.position().lerp(to.position(), fraction);
+        if (!loaded(playback.level, position)) return;
+        player.setPos(position);
+        player.setYRot(from.yaw() + (float) (Mth.wrapDegrees(to.yaw() - from.yaw()) * fraction));
+        player.setXRot((float) Mth.lerp(fraction, from.pitch(), to.pitch()));
+        player.setYHeadRot(player.getYRot());
+        player.setYBodyRot(player.getYRot());
+        player.setDeltaMovement(Vec3.ZERO);
+        player.setOnGround(update.onGround());
+    }
+
+    void skip() {
+        Playback playback = current;
+        if (playback != null && playback.started && playback.presentation != null && playback.skipMode != SkipMode.DISABLED) {
+            reply(playback.id, Reply.SKIP);
+        }
+    }
+    boolean locked() {
+        var playback = current;
+        return preview != null || playback != null && playback.started;
+    }
+
+    boolean controlsCamera() {
+        var playback = current;
+        return preview != null || playback != null && playback.started && playback.presentation != null;
+    }
+
+    boolean hideHud() {
+        var local = preview;
+        if (local != null) return local.presentation.hideHud();
+        var playback = current;
+        var presentation = playback == null ? null : playback.presentation;
+        return presentation != null && playback.started && presentation.hideHud();
+    }
+
+    boolean hideHand() {
+        var local = preview;
+        if (local != null) return local.presentation.hideHand();
+        var playback = current;
+        var presentation = playback == null ? null : playback.presentation;
+        return presentation != null && playback.started && presentation.hideHand();
+    }
+
+    @Nullable View view(Camera camera, float partial) {
+        var local = preview;
+        if (local != null && camera.getEntity() == local.player) {
+            var view = local.view(partial);
+            return view == null ? null : CinematicVisuals.shake(local.presentation.visuals(), view, local.time(partial));
+        }
+        Playback playback = current;
+        if (playback == null || !playback.started || camera.getEntity() != playback.player) return null;
+        CinematicPresentation presentation = playback.presentation;
+        if (presentation == null) return null;
+        double elapsed = Math.clamp(playback.clock.elapsed(partial), 0, playback.duration);
+        View sample = sample(playback, presentation, elapsed, partial);
+        if (sample == null || !loaded(playback.level, sample.position())) return playback.lastView;
+        playback.lastView = sample;
+        if (playback.renderedShot != sample.shotStart()) {
+            playback.renderedShot = sample.shotStart();
+            SCCore.LOGGER.debug("过场 {} 进入分镜 {}，时间轴 {}", playback.id, sample.shotStart(), elapsed);
+        }
+        return CinematicVisuals.shake(presentation.visuals(), sample, elapsed);
+    }
+
+    void clear() {
+        stopPreview();
+        Playback playback = current;
+        current = null;
+        if (playback == null) return;
+        playback.virtualActors.close();
+        playback.stopEffects();
+        if (playback.started) {
+            KeyMapping.releaseAll();
+            SCCore.LOGGER.debug("过场 {} 已释放本地控制", playback.id);
+        }
+    }
+
+    @Nullable CinematicVisualTrack visuals() {
+        var local = preview;
+        if (local != null) return local.presentation.visuals();
+        var playback = current;
+        var presentation = playback == null ? null : playback.presentation;
+        return presentation == null || !playback.started ? null : presentation.visuals();
+    }
+
+    @Nullable VoteState votes() {
+        var playback = current;
+        return playback == null || !playback.started ? null : playback.votes;
+    }
+
+    void noteVisual(String category) {
+        var local = preview;
+        if (local != null) {
+            if (local.reportedVisuals.add(category)) SCCore.LOGGER.debug("私有预览 {} 已绘制{}", local.id, category);
+            return;
+        }
+        var playback = current;
+        if (playback != null && playback.reportedVisuals.add(category)) SCCore.LOGGER.debug("过场 {} 已绘制{}", playback.id, category);
+    }
+
+    double visualTime(float partial) {
+        var local = preview;
+        if (local != null) return local.time(partial);
+        var playback = current;
+        return playback == null ? 0 : Math.clamp(playback.clock.elapsed(partial), 0, playback.duration);
+    }
+
+    @Nullable CinematicVisualTrack.EnvironmentKey environment(ClientLevel level, float partial) {
+        var local = preview;
+        var playback = current;
+        if (local != null ? local.level != level : playback == null || playback.level != level) return null;
+        var visuals = visuals();
+        return visuals == null ? null : CinematicVisuals.environment(visuals, visualTime(partial));
+    }
+
+    void renderVirtual(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+        var local = preview;
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        if (local != null) {
+            if (event.getCamera().getEntity() == local.player) local.actors.render(local.id, event, local.level, local.player, local.time(partial), partial);
+            return;
+        }
+        var playback = current;
+        if (playback == null || !playback.started || playback.presentation == null || event.getCamera().getEntity() != playback.player) return;
+        playback.virtualActors.render(playback.id, event, playback.level, playback.player, visualTime(partial), partial);
+    }
+
+    void hideVirtualName(RenderNameTagEvent event) {
+        var local = preview;
+        var playback = current;
+        if (local != null && local.actors.owns(event.getEntity()) || playback != null && playback.virtualActors.owns(event.getEntity())) event.setCanRender(TriState.FALSE);
+    }
+
+    void resetConnection() {
+        clear();
+        rejected = null;
+        tick = 0;
+    }
+
+    boolean hasPlayback() { return current != null; }
+
+    @Nullable CinematicLocalPreview preview() { return preview; }
+
+    boolean startPreview(CinematicScene scene, CinematicPreviewStage stage, int position, boolean play) {
+        var mc = Minecraft.getInstance();
+        var player = mc.player;
+        var level = mc.level;
+        if (current != null || preview != null || level == null || player == null || !player.isAlive() || mc.getCameraEntity() != player) return false;
+        var local = new CinematicLocalPreview(scene, stage, player, level, position, play);
+        if (!local.ready()) {
+            local.close();
+            return false;
+        }
+        preview = local;
+        KeyMapping.releaseAll();
+        SCCore.LOGGER.debug("过场编辑器已开始私有预览 {}", local.id);
+        return true;
+    }
+
+    void stopPreview() {
+        var local = preview;
+        if (local == null) return;
+        preview = null;
+        local.close();
+        KeyMapping.releaseAll();
+    }
+
+    private static boolean firstViewReady(Playback playback, CinematicPresentation presentation) {
+        View view = sample(playback, presentation, 0, 0);
+        return view != null && loaded(playback.level, view.position());
+    }
+
+    private static @Nullable View sample(Playback playback, CinematicPresentation presentation, double elapsed, float partial) {
+        return CinematicSampler.view(presentation.camera(), elapsed, playback.anchor, role -> {
+            Target virtual = playback.virtualActors.target(role, elapsed);
+            if (virtual != null) return virtual;
+            TargetRef reference = presentation.targets().get(role);
+            if (reference == null) return null;
+            var entity = CinematicPreviewStage.entity(playback.level, reference);
+            if (entity != null) {
+                Target target = CinematicPreviewStage.target(entity, partial);
+                playback.targets.put(role, new SeenTarget(target, playback.clock.elapsed(0)));
+                return target;
+            }
+            SeenTarget previous = playback.targets.get(role);
+            return previous != null && playback.clock.elapsed(0) - previous.tick() < MISSING_GRACE ? previous.target() : null;
+        });
+    }
+
+    static boolean loaded(ClientLevel level, Vec3 position) {
+        if (!CinematicValidation.validPosition(position)) return false;
+        BlockPos block = BlockPos.containing(position);
+        return !level.isOutsideBuildHeight(block)
+                && level.getChunkSource().getChunk(block.getX() >> 4, block.getZ() >> 4, ChunkStatus.FULL, false) != null;
+    }
+
+    private @Nullable Playback accept(ToClient packet) {
+        Playback playback = current;
+        if (playback == null || !playback.id.equals(packet.session()) || packet.sequence() <= playback.sequence) return null;
+        playback.sequence = packet.sequence();
+        return playback;
+    }
+
+    private void lose(Playback playback) {
+        clear();
+        refuse(playback.id);
+    }
+
+    private void refuse(UUID id) {
+        rejected = id;
+        reply(id, Reply.UNAVAILABLE);
+    }
+
+    private static void showEnd(EndReason reason) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || reason == EndReason.COMPLETE || reason == EndReason.STOPPED) return;
+        SCCore.LOGGER.debug("本地过场结束原因：{}", reason);
+        player.displayClientMessage(Component.translatable("command.sccore.cg.end." + reason.name().toLowerCase(Locale.ROOT)), true);
+    }
+
+    private static void reply(UUID id, Reply reply) {
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection != null && connection.hasChannel(Response.TYPE)) PacketDistributor.sendToServer(new Response(id, reply));
+    }
+
+    private record Movement(Pose from, ActorPose update, int received) {
+    }
+
+    private record SeenTarget(Target target, double tick) {
+    }
+
+    private static final class Playback {
+        final UUID id;
+        final LocalPlayer player;
+        final ClientLevel level;
+        final CinematicAnchor anchor;
+        final int duration;
+        @Nullable CinematicPresentation presentation;
+        SkipMode skipMode;
+        @Nullable VoteState votes;
+        final CinematicClock clock = new CinematicClock();
+        final CinematicVirtualActors virtualActors;
+        final @Nullable CinematicEffects effects;
+        int seekEpoch;
+        boolean paused;
+        final Map<String, SeenTarget> targets = new HashMap<>();
+        final Set<String> reportedVisuals = new HashSet<>();
+        final int created;
+        int sequence;
+        int lastSync;
+        int missingTicks;
+        int renderedShot = -1;
+        boolean ready;
+        boolean started;
+        @Nullable View lastView;
+        @Nullable Movement move;
+
+        void stopEffects() {
+            if (effects != null) effects.stop();
+        }
+        Playback(UUID id, LocalPlayer player, ClientLevel level, CinematicAnchor anchor, int duration,
+                 @Nullable CinematicPresentation presentation, SkipMode skipMode, int sequence, int created) {
+            this.id = id;
+            this.player = player;
+            this.level = level;
+            this.anchor = anchor;
+            this.duration = duration;
+            this.presentation = presentation;
+            virtualActors = new CinematicVirtualActors(anchor, presentation == null ? java.util.List.of() : presentation.virtualActors());
+            effects = presentation == null ? null : new CinematicEffects(id, level, anchor, presentation.visuals());
+            this.skipMode = skipMode;
+            this.sequence = sequence;
+            this.created = created;
+        }
+    }
+}

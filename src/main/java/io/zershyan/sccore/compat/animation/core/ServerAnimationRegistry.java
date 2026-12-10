@@ -58,9 +58,8 @@ public class ServerAnimationRegistry {
 
     @SubscribeEvent
     public static void initPlayerOnJoin(EntityJoinLevelEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (!notifiedPlayers.add(player.getUUID())) return;
-        sendDataToPlayer(player);
+        if (!(event.getEntity() instanceof ServerPlayer player) || !canSynchronize(player)) return;
+        if (notifiedPlayers.add(player.getUUID())) sendDataToPlayer(player);
     }
 
     /**
@@ -69,9 +68,8 @@ public class ServerAnimationRegistry {
      */
     @SubscribeEvent
     public static void initPlayer(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (!notifiedPlayers.add(player.getUUID())) return;
-        sendDataToPlayer(player);
+        if (!(event.getEntity() instanceof ServerPlayer player) || !canSynchronize(player)) return;
+        if (notifiedPlayers.add(player.getUUID())) sendDataToPlayer(player);
     }
 
     @SubscribeEvent
@@ -84,8 +82,13 @@ public class ServerAnimationRegistry {
         MinecraftServer server = event.getServer();
         reloadData(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            sendDataToPlayer(player);
+            if (canSynchronize(player)) sendDataToPlayer(player);
         }
+    }
+
+    private static boolean canSynchronize(ServerPlayer player) {
+        var connection = player.connection;
+        return connection != null && connection.hasChannel(RegisterAnimationData.TYPE) && connection.hasChannel(RegisterLayerData.TYPE);
     }
 
     private static void reloadData(MinecraftServer server) {

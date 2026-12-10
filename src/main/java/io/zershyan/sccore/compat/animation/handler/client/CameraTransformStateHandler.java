@@ -1,7 +1,6 @@
 package io.zershyan.sccore.compat.animation.handler.client;
 
 import dev.kosmx.playerAnim.api.layered.KeyframeAnimationPlayer;
-import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.compat.animation.api.SCCAnimationApi;
 import io.zershyan.sccore.compat.animation.api.helper.AnimationHelper;
 import io.zershyan.sccore.compat.animation.core.ClientAnimationRegistry;
@@ -12,9 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import org.jetbrains.annotations.Nullable;
@@ -24,9 +21,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-@EventBusSubscriber(modid = SCCore.MODID, value = Dist.CLIENT)
 public final class CameraTransformStateHandler {
     private static final Map<UUID, CameraStateSnapShot> SnapShots = new HashMap<>();
+
+    private CameraTransformStateHandler() {
+    }
+
+    public static void doRegister(IEventBus gameBus) {
+        gameBus.addListener(CameraTransformStateHandler::onClientTick);
+        gameBus.addListener(CameraTransformStateHandler::onClientLoggingOut);
+    }
 
     /**
      * 每客户端 tick 仅锁定当前激活的相机变换动画与 tick，供渲染端采样 cur1。
@@ -34,8 +38,7 @@ public final class CameraTransformStateHandler {
      * 相机位置由显示缓冲区 {@code display} 按帧时间 delta 逐帧朝 cur1 追赶，
      * 这样动画切换时 cur1 即刻跳到新动画，display 仅以 delta 比例平滑追赶，避免瞬间重置。
      */
-    @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Pre event) {
+    private static void onClientTick(ClientTickEvent.Pre event) {
         Minecraft instance = Minecraft.getInstance();
         if (instance.level == null) return;
         for (AbstractClientPlayer player : instance.level.players()) {
@@ -43,8 +46,7 @@ public final class CameraTransformStateHandler {
         }
     }
 
-    @SubscribeEvent
-    public static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+    private static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         SnapShots.clear();
     }
 

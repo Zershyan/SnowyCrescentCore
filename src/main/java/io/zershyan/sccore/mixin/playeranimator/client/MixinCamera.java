@@ -1,5 +1,6 @@
 package io.zershyan.sccore.mixin.playeranimator.client;
 
+import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
 import io.zershyan.sccore.compat.animation.data.camera.CameraData;
 import io.zershyan.sccore.compat.animation.data.camera.EulerAngle;
 import io.zershyan.sccore.compat.animation.data.camera.Vec2;
@@ -30,6 +31,7 @@ public abstract class MixinCamera {
             at = @At("TAIL")
     )
     public void afterSetup(BlockGetter level, Entity entity, boolean detached, boolean thirdPersonReverse, float partialTick, CallbackInfo ci) {
+        if (CinematicClientHandler.controlsCamera()) return;
         Minecraft instance = Minecraft.getInstance();
         LocalPlayer player = instance.player;
         if (player == null) return;

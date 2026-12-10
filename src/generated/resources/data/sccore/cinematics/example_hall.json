@@ -1,0 +1,136 @@
+{
+  "duration_ticks": 300,
+  "format_version": 1,
+  "options": {
+    "hide_hud": true
+  },
+  "tracks": [
+    {
+      "type": "sccore:camera",
+      "shots": [
+        {
+          "aim": {
+            "role": "lead"
+          },
+          "easing": "smoothstep",
+          "end": 155,
+          "interpolation": "catmull_rom",
+          "keys": [
+            {
+              "position": [
+                -3.0,
+                2.4,
+                -4.0
+              ],
+              "tick": 0
+            },
+            {
+              "fov": 63.0,
+              "position": [
+                -4.0,
+                2.8,
+                1.0
+              ],
+              "roll": -6.0,
+              "tick": 70
+            },
+            {
+              "fov": 58.0,
+              "position": [
+                -1.0,
+                3.5,
+                5.0
+              ],
+              "tick": 155
+            }
+          ],
+          "start": 0
+        },
+        {
+          "aim": {
+            "role": "lead"
+          },
+          "easing": "smoothstep",
+          "end": 300,
+          "keys": [
+            {
+              "fov": 46.0,
+              "position": [
+                3.0,
+                1.9,
+                4.0
+              ],
+              "tick": 155
+            },
+            {
+              "fov": 59.0,
+              "position": [
+                4.0,
+                3.0,
+                6.0
+              ],
+              "roll": 4.0,
+              "tick": 300
+            }
+          ],
+          "space": {
+            "kind": "actor",
+            "role": "lead"
+          },
+          "start": 155
+        }
+      ]
+    },
+    {
+      "type": "sccore:player_pose",
+      "keys": [
+        {
+          "position": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "tick": 0
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 80
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 155,
+          "yaw": 55.0
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 300,
+          "yaw": 55.0
+        }
+      ],
+      "role": "lead"
+    },
+    {
+      "type": "sccore:player_animation",
+      "clips": [
+        {
+          "animation": "sccore:waltz_lady",
+          "end": 265,
+          "start": 155
+        }
+      ],
+      "role": "lead"
+    }
+  ]
+}

@@ -8,27 +8,42 @@ import io.zershyan.sccore.compat.animation.api.SCCAnimationApi;
 import io.zershyan.sccore.compat.animation.api.helper.AnimationPlayerHelper;
 import io.zershyan.sccore.compat.animation.core.ClientAnimationRegistry;
 import io.zershyan.sccore.compat.animation.data.ServerAnimation;
+import io.zershyan.sccore.compat.animation.handler.common.MovementAnimationTickHandler;
 import io.zershyan.sccore.compat.animation.network.data.MovementAnimationTickData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Map;
 import java.util.Optional;
 
-@EventBusSubscriber(modid = SCCore.MODID, value = Dist.CLIENT)
-public class AnimationPlayerHandler {
+public final class AnimationPlayerHandler {
     private static KeyframeAnimationPlayer currentAnimation;
     private static ResourceLocation currentAnimationId;
     private static int lastSentTick = Integer.MIN_VALUE;
 
-    @SubscribeEvent
-    public static void sendAnimationTick(ClientTickEvent.Pre event) {
+    private AnimationPlayerHandler() {
+    }
+
+    public static void doRegister(IEventBus gameBus) {
+        gameBus.addListener(AnimationPlayerHandler::sendAnimationTick);
+        gameBus.addListener(AnimationPlayerHandler::checkValidAnimation);
+        gameBus.addListener(AnimationPlayerHandler::clearStopAnimation);
+        gameBus.addListener(AnimationPlayerHandler::logout);
+    }
+
+    private static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        MovementAnimationTickHandler.clear();
+        currentAnimation = null;
+        currentAnimationId = null;
+        lastSentTick = Integer.MIN_VALUE;
+    }
+
+    private static void sendAnimationTick(ClientTickEvent.Pre event) {
         try {
             Minecraft instance = Minecraft.getInstance();
             AbstractClientPlayer player = instance.player;
@@ -53,8 +68,7 @@ public class AnimationPlayerHandler {
         }
     }
 
-    @SubscribeEvent
-    public static void checkValidAnimation(ClientTickEvent.Post event) {
+    private static void checkValidAnimation(ClientTickEvent.Post event) {
         try {
             Minecraft instance = Minecraft.getInstance();
             AbstractClientPlayer player = instance.player;
@@ -71,8 +85,7 @@ public class AnimationPlayerHandler {
         }
     }
 
-    @SubscribeEvent
-    public static void clearStopAnimation(ClientTickEvent.Pre event) {
+    private static void clearStopAnimation(ClientTickEvent.Pre event) {
         try {
             Minecraft instance = Minecraft.getInstance();
             if (instance.level == null) return;
