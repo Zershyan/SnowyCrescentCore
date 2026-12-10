@@ -1,11 +1,9 @@
 package io.zershyan.sccore.compat.animation.api.builder;
 
 import io.zershyan.sccore.compat.animation.data.*;
-import io.zershyan.sccore.compat.animation.data.camera.CameraChange;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -173,17 +171,13 @@ public abstract class AnimationBuilder<T extends AnimationBuilder<?>> {
     }
 
     /**
-     * 服务端动画构建器：通用属性 + AABB 移动 + 跳跃修正 + 相机变换。
+     * 服务端动画构建器：通用属性 + AABB 移动 + 跳跃修正。
      *
      * @see ServerAnimation
      */
     public static class Server extends AnimationBuilder<Server> {
         private final AABBMovement aabbMovement = new AABBMovement();
         private float jumpModifier = 1.0f;
-        @NotNull
-        private CameraChange firstPersonCameraChange = new CameraChange();
-        @NotNull
-        private CameraChange cameraChange = new CameraChange();
 
         private Server(ResourceLocation animationLocation) {
             super(animationLocation);
@@ -230,22 +224,6 @@ public abstract class AnimationBuilder<T extends AnimationBuilder<?>> {
             return this;
         }
 
-        /**
-         * 设置第一人称相机变换。
-         */
-        public Server firstPersonCameraChange(CameraChange firstPersonCameraChange) {
-            this.firstPersonCameraChange = firstPersonCameraChange;
-            return this;
-        }
-
-        /**
-         * 设置第三人称相机变换。
-         */
-        public Server cameraChange(CameraChange cameraChange) {
-            this.cameraChange = cameraChange;
-            return this;
-        }
-
         public ServerAnimation buildServer() {
             return new ServerAnimation(
                     animationLocation,
@@ -254,24 +232,17 @@ public abstract class AnimationBuilder<T extends AnimationBuilder<?>> {
                     Optional.ofNullable(rideData),
                     defaultThirdPerson,
                     aabbMovement,
-                    jumpModifier,
-                    firstPersonCameraChange,
-                    cameraChange
+                    jumpModifier
             );
         }
     }
 
     /**
-     * 客户端动画构建器：通用属性 + 相机变换，没有 AABB。
+     * 客户端动画构建器：只包含通用属性。
      *
      * @see ClientAnimation
      */
     public static class Client extends AnimationBuilder<Client> {
-        @NotNull
-        private CameraChange firstPersonCameraChange = new CameraChange();
-        @NotNull
-        private CameraChange cameraChange = new CameraChange();
-
         private Client(ResourceLocation animationLocation) {
             super(animationLocation);
             this.setBuilder(this);
@@ -284,31 +255,13 @@ public abstract class AnimationBuilder<T extends AnimationBuilder<?>> {
             return new Client(location);
         }
 
-        /**
-         * 设置第一人称相机变换。
-         */
-        public Client firstPersonCameraChange(CameraChange firstPersonCameraChange) {
-            this.firstPersonCameraChange = firstPersonCameraChange;
-            return this;
-        }
-
-        /**
-         * 设置第三人称相机变换。
-         */
-        public Client cameraChange(CameraChange cameraChange) {
-            this.cameraChange = cameraChange;
-            return this;
-        }
-
         public ClientAnimation buildClient() {
             return new ClientAnimation(
                     animationLocation,
                     Optional.ofNullable(name),
                     priority,
                     Optional.ofNullable(rideData),
-                    defaultThirdPerson,
-                    firstPersonCameraChange,
-                    cameraChange
+                    defaultThirdPerson
             );
         }
     }

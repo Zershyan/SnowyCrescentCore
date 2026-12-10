@@ -96,7 +96,7 @@ public class AnimationHelper {
      * 获取当前优先级最高的动画条目（层 → 动画）。
      *
      * <p>优先级由动画自身的 {@code priority} 与所在层的优先级共同决定。
-     * 用于相机变换、AABB 移动等需要取"主"动画的逻辑。</p>
+     * 用于 AABB 移动等需要取"主"动画的逻辑。</p>
      *
      * @return 最高优先级动画条目；无任何动画时为 {@link Optional#empty()}
      */

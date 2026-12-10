@@ -39,7 +39,7 @@ public abstract class AnimationRegisterEvent extends Event {
      * 客户端动画注册事件。
      *
      * <p>在客户端资源重载或玩家登录时触发。注册的动画存入 {@link ClientAnimationRegistry}，
-     * 只提供表现数据（相机变换等），不含 AABB，播放时仅告知服务端并转发给其他玩家。</p>
+     * 只提供表现数据，不含 AABB，播放时仅告知服务端并转发给其他玩家。</p>
      */
     public static class Client extends AnimationRegisterEvent {
         private final Map<ResourceLocation, AnimationBuilder.Client> animations = new HashMap<>();
@@ -77,7 +77,7 @@ public abstract class AnimationRegisterEvent extends Event {
      * 服务端动画注册事件。
      *
      * <p>在服务端启动或资源重载时触发。注册的动画存入 {@link ServerAnimationRegistry}，
-     * 并在玩家登录时下发到客户端，两端因此拥有同一份定义（含 AABB 与相机变换）。</p>
+     * 并在玩家登录时下发到客户端，两端因此拥有同一份定义（含 AABB 数据）。</p>
      */
     public static class Server extends AnimationRegisterEvent {
         private final Map<ResourceLocation, AnimationBuilder.Server> animations = new HashMap<>();

@@ -12,8 +12,6 @@ import io.zershyan.sccore.compat.animation.data.AABBMovement;
 import io.zershyan.sccore.compat.animation.data.ClientAnimation;
 import io.zershyan.sccore.compat.animation.data.RideData;
 import io.zershyan.sccore.compat.animation.data.ServerAnimation;
-import io.zershyan.sccore.compat.animation.data.camera.CameraChange;
-import io.zershyan.sccore.compat.animation.data.camera.CameraData;
 import io.zershyan.sccore.datagen.lang.SCCKeyLang;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -29,7 +27,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.TreeMap;
 
 import static net.minecraft.commands.Commands.literal;
 
@@ -53,15 +50,9 @@ public class JsonCommand {
             JsonElement exampleLayerJson = SyncAnimationFactory.LAYER_CODEC.encodeStart(JsonOps.INSTANCE, exampleLayer).getOrThrow();
             writeJson(dir.resolve("example_layer.json"), gson, exampleLayerJson);
 
-            TreeMap<Integer, CameraData> movement = new TreeMap<>();
-            TreeMap<Integer, CameraData> movement1 = new TreeMap<>();
-            movement.put(1, CameraData.ZERO);
-            movement1.put(2, CameraData.ZERO);
             ClientAnimation clientAnimation = new ClientAnimation(
                     SCCore.id("animation_key"), Optional.of("测试动画"), 0,
-                    Optional.of(new RideData(List.of(SCCore.id("sub_animation")), new Vec3(0, 0, 0), 100, 90, 0)), true,
-                    new CameraChange(movement),
-                    new CameraChange(movement1)
+                    Optional.of(new RideData(List.of(SCCore.id("sub_animation")), new Vec3(0, 0, 0), 100, 90, 0)), true
             );
             JsonElement exampleClientAnimationJson = ClientAnimation.CODEC.encodeStart(JsonOps.INSTANCE, clientAnimation).getOrThrow();
             writeJson(dir.resolve("example_client_animation.json"), gson, exampleClientAnimationJson);
@@ -69,9 +60,7 @@ public class JsonCommand {
             ServerAnimation serverAnimation = new ServerAnimation(
                     SCCore.id("animation_key"), Optional.of("测试动画"), 0,
                     Optional.of(new RideData(List.of(SCCore.id("sub_animation")), new Vec3(0, 0, 0), 100, 90, 0)), true,
-                    new AABBMovement(true).add(1, new AABB(Vec3.ZERO, Vec3.ZERO.add(2.0, 2.0, 2.0))), 1.0f,
-                    new CameraChange(movement),
-                    new CameraChange(movement1)
+                    new AABBMovement(true).add(1, new AABB(Vec3.ZERO, Vec3.ZERO.add(2.0, 2.0, 2.0))), 1.0f
             );
             JsonElement exampleServerAnimationJson = ServerAnimation.CODEC.encodeStart(JsonOps.INSTANCE, serverAnimation).getOrThrow();
             writeJson(dir.resolve("example_server_animation.json"), gson, exampleServerAnimationJson);
