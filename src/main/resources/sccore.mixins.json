@@ -7,6 +7,8 @@
 	"mixins": [
 		"playeranimator.common.MixinEntity",
 		"playeranimator.common.MixinLivingEntity",
+		"sccore.common.MixinCinematicMob",
+		"sccore.common.MixinCinematicServerInput",
 		"sccore.common.MixinMinecraftServer"
 	],
 	"client": [
@@ -14,6 +16,12 @@
 		"playeranimator.client.MixinFactoryHolder",
 		"playeranimator.client.MixinKeyframeAnimationPlayer",
 		"playeranimator.client.MixinPlayerRenderer",
+		"sccore.client.MixinCinematicCamera",
+		"sccore.client.MixinCinematicInput",
+		"sccore.client.MixinCinematicMouse",
+		"sccore.client.MixinCinematicRenderEnvironment",
+		"sccore.client.MixinCinematicSkyTime",
+		"sccore.client.MixinCinematicWeather",
 		"sccore.client.MixinMinecraft"
 	],
 	"injectors": {

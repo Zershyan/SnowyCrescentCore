@@ -4,6 +4,7 @@ import io.zershyan.sccore.compat.ICompatUtils;
 import io.zershyan.sccore.compat.animation.core.ClientAnimationRegistry;
 import io.zershyan.sccore.compat.animation.core.ServerAnimationRegistry;
 import io.zershyan.sccore.compat.animation.handler.client.AnimationPlayerHandler;
+import io.zershyan.sccore.compat.animation.handler.common.MovementAnimationTickHandler;
 import io.zershyan.sccore.compat.animation.network.data.*;
 import io.zershyan.sccore.compat.animation.registry.AnimationAttachments;
 import io.zershyan.sccore.compat.animation.registry.AnimationCommands;
@@ -25,10 +26,12 @@ public class SCCoreAnimation implements ICompatUtils {
     public void addClientListener(IEventBus forgeBus, IEventBus modBus) {
         forgeBus.register(ClientAnimationRegistry.class);
         AnimationPlayerHandler.doRegister(forgeBus);
+        CinematicAnimationClient.doRegister(forgeBus);
     }
 
     @Override
     public void addCommonListener(IEventBus forgeBus, IEventBus modBus) {
+        MovementAnimationTickHandler.doRegister(forgeBus);
         forgeBus.register(ServerAnimationRegistry.class);
         forgeBus.addListener(AnimationCommands::commonCommandRegister);
 

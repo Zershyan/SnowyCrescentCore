@@ -87,6 +87,13 @@ neoForge {
             programArguments.addAll("--username", "player2")
         }
 
+        client3 {
+            client()
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            gameDirectory = project.file('./run/client3')
+            programArguments.addAll('--username', 'observer')
+        }
+
         server {
             server()
             programArgument '--nogui'
@@ -132,10 +139,13 @@ dependencies {
     localImpl "curse.maven:jei-238222:7420587"
 
     //player animator
-    localImpl "dev.kosmx.player-anim:player-animation-lib-forge:2.0.1+1.21.1"
-    localImpl "io.github.kosmx.bendy-lib:bendy-lib-forge:5.1"
+    def animationScope = providers.gradleProperty('sccoreWithoutPlayerAnimator').isPresent() ? 'localCompile' : 'localImpl'
+    add(animationScope, "dev.kosmx.player-anim:player-animation-lib-forge:2.0.1+1.21.1")
+    add(animationScope, "io.github.kosmx.bendy-lib:bendy-lib-forge:5.1")
 
-    if(!project.gradle.startParameter.taskNames.any { "runServer" in it }) {
+    if (!gradle.startParameter.taskNames.any {
+        it.tokenize(':').last() in ['runServer', 'runGameTestServer', 'createServerLaunchScript', 'createGameTestServerLaunchScript']
+    }) {
         localRuntime "curse.maven:freecam-by-zergatul-618947:5591136"
         localRuntime "curse.maven:jade-324717:7545219"
     }

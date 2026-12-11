@@ -1,6 +1,8 @@
 package io.zershyan.sccore.api;
 
+import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.message_queue.MessageQueue;
+import io.zershyan.sccore.cinematics.server.CinematicServer;
 import io.zershyan.sccore.message_queue.MessageQueueManager;
 import io.zershyan.sccore.registry.SCCRegistries;
 import io.zershyan.sccore.registry.message_queue.MessageQueueType;
@@ -19,6 +21,10 @@ import java.util.function.Supplier;
  * SnowyCrescentCore 对外核心 API 门面。
  */
 public class SCCoreApi {
+    public static CinematicApi cinematics(MinecraftServer server) {
+        return CinematicServer.api(server);
+    }
+
     public static float tryGetPartialTick(Level level) {
         if (level.isClientSide()) {
             return clientGetPartialTick();

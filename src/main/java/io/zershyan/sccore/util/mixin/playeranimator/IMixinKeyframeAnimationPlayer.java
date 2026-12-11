@@ -20,4 +20,6 @@ public interface IMixinKeyframeAnimationPlayer {
 
     @Unique
     void sccore$setCurrentTick(int tick);
+
+    void sccore$setLoopStarted(boolean started);
 }

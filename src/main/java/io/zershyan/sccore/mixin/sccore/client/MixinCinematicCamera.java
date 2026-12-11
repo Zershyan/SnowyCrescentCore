@@ -1,0 +1,33 @@
+package io.zershyan.sccore.mixin.sccore.client;
+
+import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
+import net.minecraft.client.Camera;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(Camera.class)
+public abstract class MixinCinematicCamera {
+    @Shadow
+    private boolean detached;
+
+    @Shadow
+    protected abstract void setPosition(Vec3 position);
+
+    @Shadow
+    protected abstract void setRotation(float yaw, float pitch, float roll);
+
+    @Inject(method = "setup", at = @At("TAIL"))
+    private void sccore$applyCinematic(BlockGetter level, Entity entity, boolean thirdPerson, boolean reverse, float partial, CallbackInfo ci) {
+        var view = CinematicClientHandler.view((Camera) (Object) this, partial);
+        if (view == null) return;
+        detached = true;
+        setPosition(view.position());
+        setRotation(view.yaw(), view.pitch(), view.roll());
+    }
+}
