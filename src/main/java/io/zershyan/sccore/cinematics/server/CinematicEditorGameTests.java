@@ -22,6 +22,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
@@ -30,6 +32,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +40,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 @PrefixGameTestTemplate(false)
@@ -169,8 +173,7 @@ public final class CinematicEditorGameTests {
         var publisher = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, selection -> rollbackNext.getAndSet(false)
                 ? CompletableFuture.failedFuture(new IOException("GameTest 注入一次重载失败")) : server.reloadResources(selection));
         var response = new AtomicReference<Result>();
-        var path = server.getWorldPath(LevelResource.DATAPACK_DIR).resolve(CinematicEditorStorage.PACK_DIRECTORY)
-                .resolve("data/sccore/cinematics").resolve(id.getPath() + ".json");
+        var path = sceneFile(server, id);
         byte[] legacy = new CinematicEditorDraft(id, "", "", oldScene).export();
         byte[] current = new CinematicEditorDraft(id, "", "", newScene).export();
         var first = new Upload(id, "", true, legacy.length);
@@ -192,14 +195,120 @@ public final class CinematicEditorGameTests {
             publisher.publish(new Upload(id, catalog.revision(id), true, current.length), current, () -> true, response::set);
         }).thenWaitUntil(() -> successfulReply(test, response, Code.OK)).thenExecute(() -> {
             test.assertValueEqual(catalog.find(id), newScene, "恢复后可正常再次发布");
-            try {
-                Files.delete(path);
-            } catch (IOException exception) {
-                throw new IllegalStateException(exception);
-            } finally {
-                publisher.close();
-            }
-        }).thenSucceed();
+            publisher.close();
+            test.assertTrue(Arrays.equals(read(path), current), "停服不能回滚已经确认的场景");
+        });
+        var overwriteReload = new CompletableFuture<Void>();
+        var overwrites = new AtomicInteger();
+        var stopped = new AtomicBoolean();
+        var overwriteReply = new AtomicReference<Result>();
+        var overwrite = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, selection -> {
+            overwrites.incrementAndGet();
+            return overwriteReload;
+        });
+        sequence.thenExecute(() -> overwrite.publish(new Upload(id, catalog.revision(id), true, legacy.length),
+                legacy, () -> true, overwriteReply::set))
+                .thenWaitUntil(() -> test.assertTrue(overwrites.get() == 1, "覆盖已进入待确认重载"))
+                .thenExecute(() -> {
+                    test.assertTrue(Arrays.equals(read(path), legacy), "停服前覆盖文件确已写入");
+                    server.tell(new TickTask(server.getTickCount(), () -> {
+                        overwriteReload.completeExceptionally(new IOException("GameTest 注入迟到的重载失败"));
+                        overwrite.close();
+                        stopped.set(true);
+                    }));
+                }).thenWaitUntil(() -> test.assertTrue(stopped.get(), "已关闭覆盖发布"))
+                .thenExecuteAfter(2, () -> {
+                    try {
+                        test.assertTrue(Arrays.equals(read(path), current), "停服须恢复覆盖前的原始字节");
+                        test.assertTrue(overwriteReply.get() == null && overwrites.get() == 1, "已排队的重载回调不能回复或再次重载");
+                    } finally {
+                        deleteScene(path);
+                    }
+                }).thenSucceed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown", timeoutTicks = 280)
+    public static void editorRestoresUnconfirmedSceneOnStop(GameTestHelper test) {
+        var server = test.getLevel().getServer();
+        var cinematics = Objects.requireNonNull(CinematicServer.get(server));
+        var catalog = cinematics.catalog();
+        var id = SCCore.id("gametest/scene_" + UUID.randomUUID());
+        var path = sceneFile(server, id);
+        var sample = CinematicSample.hall();
+        byte[] scene = new CinematicEditorDraft(id, "", "", sample).export();
+        var repository = server.getPackRepository();
+        var originalSelection = List.copyOf(repository.getSelectedIds());
+        String pack = CinematicEditorStorage.PACK_ID;
+        repository.removePack(pack);
+        var confirmation = new CompletableFuture<Void>();
+        var reloads = new AtomicInteger();
+        var response = new AtomicReference<Result>();
+        var publisher = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, selection -> {
+            reloads.incrementAndGet();
+            return server.reloadResources(selection).thenCompose(ignored -> confirmation);
+        });
+        publisher.publish(new Upload(id, "", true, scene.length), scene, () -> true, response::set);
+        test.startSequence().thenWaitUntil(() -> test.assertTrue(sample.equals(catalog.find(id)), "重载已应用但编辑器尚未确认"))
+                .thenExecute(() -> {
+                    try {
+                        test.assertTrue(Arrays.equals(read(path), scene) && response.get() == null, "停服前新文件确已写入且未确认");
+                        test.assertTrue(repository.getSelectedIds().contains(pack), "重载确已启用托管包");
+                        publisher.close();
+                        test.assertTrue(Files.notExists(path), "停服返回前必须撤销未确认的新场景");
+                        var packs = server.getWorldData().getDataConfiguration().dataPacks();
+                        test.assertFalse(repository.getSelectedIds().contains(pack) || packs.getEnabled().contains(pack), "停服须撤销托管包启用");
+                        test.assertTrue(packs.getDisabled().contains(pack), "未确认的托管包不能在下次启动时被自动启用");
+                        confirmation.complete(null);
+                    } finally {
+                        publisher.close();
+                        deleteScene(path);
+                        server.reloadResources(originalSelection).join();
+                    }
+                }).thenExecuteAfter(2, () -> {
+                    test.assertTrue(response.get() == null && reloads.get() == 1, "停服后的重载完成不能回复或再次重载");
+                    test.assertTrue(Files.notExists(path) && catalog.find(id) == null, "重新加载不能读到已撤销的场景");
+                }).thenSucceed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown_recovery", timeoutTicks = 280)
+    public static void editorIgnoresRecoveryCompletionAfterStop(GameTestHelper test) {
+        var server = test.getLevel().getServer();
+        var cinematics = Objects.requireNonNull(CinematicServer.get(server));
+        var id = SCCore.id("gametest/scene_" + UUID.randomUUID());
+        var path = sceneFile(server, id);
+        byte[] scene = new CinematicEditorDraft(id, "", "", CinematicSample.hall()).export();
+        var recovery = new CompletableFuture<Void>();
+        var reloads = new AtomicInteger();
+        var response = new AtomicReference<Result>();
+        var publisher = new CinematicEditorPublisher(server, cinematics.catalog(), cinematics::editorPlayable, selection ->
+                reloads.incrementAndGet() == 1 ? CompletableFuture.failedFuture(new IOException("GameTest 注入发布重载失败")) : recovery);
+        publisher.publish(new Upload(id, "", true, scene.length), scene, () -> true, response::set);
+        test.startSequence().thenWaitUntil(() -> test.assertTrue(reloads.get() == 2, "文件已回滚，恢复重载尚未完成"))
+                .thenExecute(() -> {
+                    try {
+                        test.assertTrue(Files.notExists(path) && response.get() == null, "停服前磁盘已回滚，但恢复结果尚未确认");
+                        publisher.close();
+                        recovery.complete(null);
+                    } finally {
+                        publisher.close();
+                        deleteScene(path);
+                    }
+                }).thenExecuteAfter(2, () -> {
+                    test.assertTrue(response.get() == null && reloads.get() == 2, "已关闭的恢复回调不能回复或再次重载");
+                }).thenSucceed();
+    }
+
+    private static Path sceneFile(MinecraftServer server, ResourceLocation id) {
+        return server.getWorldPath(LevelResource.DATAPACK_DIR).resolve(CinematicEditorStorage.PACK_DIRECTORY)
+                .resolve("data").resolve(id.getNamespace()).resolve("cinematics").resolve(id.getPath() + ".json");
+    }
+
+    private static void deleteScene(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private static void successfulReply(GameTestHelper test, AtomicReference<Result> response, Code expected) {
@@ -207,7 +316,7 @@ public final class CinematicEditorGameTests {
         test.assertTrue(received != null && received.code() == expected, "发布结果预期 " + expected + "，实际 " + received);
     }
 
-    private static byte[] read(java.nio.file.Path path) {
+    private static byte[] read(Path path) {
         try {
             return Files.readAllBytes(path);
         } catch (IOException exception) {

@@ -12,11 +12,14 @@ import net.minecraft.SharedConstants;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.PackType;
+import net.minecraft.world.level.DataPackConfig;
+import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.storage.LevelResource;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -33,6 +36,8 @@ final class CinematicEditorPublisher {
     private final Predicate<CinematicScene> playable;
     private final Function<List<String>, CompletableFuture<Void>> reloadResources;
     private final ExecutorService io = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("sccore-cg-editor").factory());
+    @Nullable private CompletableFuture<Stage> preparing;
+    @Nullable private Unconfirmed unconfirmed;
     private boolean busy;
     private boolean broken;
     private volatile boolean stopped;
@@ -48,6 +53,7 @@ final class CinematicEditorPublisher {
     }
 
     @Nullable Code rejection(Upload upload) {
+        if (stopped) return Code.DENIED;
         if (broken) return Code.IO_FAILED;
         if (busy) return Code.BUSY;
         if (!CinematicEditorIds.writable(upload.id())) return Code.INVALID;
@@ -66,14 +72,9 @@ final class CinematicEditorPublisher {
         busy = true;
         long generation = catalog.generation();
         var selection = List.copyOf(server.getPackRepository().getSelectedIds());
-        io.execute(() -> {
-            var staged = stage(upload, bytes);
-            if (stopped) {
-                if (staged.file != null) discard(staged.file);
-                return;
-            }
-            server.execute(() -> apply(upload, staged, generation, selection, authorized, reply));
-        });
+        var preparation = CompletableFuture.supplyAsync(() -> stage(upload, bytes), io);
+        preparing = preparation;
+        preparation.thenAccept(staged -> onOpenServer(() -> apply(upload, staged, generation, selection, authorized, reply)));
     }
 
     private Stage stage(Upload upload, byte[] bytes) {
@@ -97,6 +98,7 @@ final class CinematicEditorPublisher {
     }
 
     private void apply(Upload upload, Stage staged, long generation, List<String> selection, BooleanSupplier authorized, Consumer<Result> reply) {
+        preparing = null;
         var file = staged.file;
         var scene = staged.scene;
         var id = upload.id();
@@ -105,7 +107,7 @@ final class CinematicEditorPublisher {
             return;
         }
         Code rejection = null;
-        if (stopped || !authorized.getAsBoolean()) rejection = Code.DENIED;
+        if (!authorized.getAsBoolean()) rejection = Code.DENIED;
         else if (catalog.generation() != generation || catalog.hasExternal(id) || !catalog.revision(id).equals(upload.base())
                 || !List.copyOf(server.getPackRepository().getSelectedIds()).equals(selection)) rejection = Code.CONFLICT;
         else if (!playable.test(scene)) rejection = Code.INVALID;
@@ -126,15 +128,15 @@ final class CinematicEditorPublisher {
             finish(reply, id, Code.IO_FAILED);
             return;
         }
-        var selected = new ArrayList<>(selection);
-        if (!selected.contains(CinematicEditorStorage.PACK_ID)) selected.add(CinematicEditorStorage.PACK_ID);
-        reload(selected).whenComplete((ignored, error) -> server.execute(() -> {
+        boolean packWasEnabled = selection.contains(CinematicEditorStorage.PACK_ID);
+        unconfirmed = new Unconfirmed(id, file, packWasEnabled);
+        reload(withEditorPack(selection, true)).whenComplete((ignored, error) -> onOpenServer(() -> {
             if (error == null && !catalog.hasExternal(id) && scene.equals(catalog.find(id))
                     && CinematicEditorStorage.PACK_ID.equals(catalog.source(id)) && file.digest().equals(catalog.revision(id))) {
                 finish(reply, id, Code.OK);
             } else {
                 if (error != null) SCCore.LOGGER.warn("重载过场 {} 失败，正在恢复托管文件", id, error);
-                rollback(reply, id, file, selection);
+                rollback(reply, id, file, packWasEnabled);
             }
         }));
     }
@@ -152,25 +154,62 @@ final class CinematicEditorPublisher {
         }
     }
 
-    private void rollback(Consumer<Result> reply, ResourceLocation id, CinematicEditorStorage.Prepared file, List<String> oldSelection) {
-        try {
-            CinematicEditorStorage.rollback(file);
-        } catch (IOException | RuntimeException exception) {
-            broken = true;
-            SCCore.LOGGER.error("无法恢复过场 {} 的托管文件，已关闭编辑发布", id, exception);
+    private void rollback(Consumer<Result> reply, ResourceLocation id, CinematicEditorStorage.Prepared file, boolean packWasEnabled) {
+        if (!restoreFile(id, file)) {
             finish(reply, id, Code.IO_FAILED);
             return;
         }
-        var selection = new ArrayList<>(server.getPackRepository().getSelectedIds());
-        if (!oldSelection.contains(CinematicEditorStorage.PACK_ID)) selection.remove(CinematicEditorStorage.PACK_ID);
-        else if (!selection.contains(CinematicEditorStorage.PACK_ID)) selection.add(CinematicEditorStorage.PACK_ID);
-        reload(selection).whenComplete((ignored, error) -> server.execute(() -> {
+        unconfirmed = new Unconfirmed(id, null, packWasEnabled);
+        var selection = withEditorPack(server.getPackRepository().getSelectedIds(), packWasEnabled);
+        reload(selection).whenComplete((ignored, error) -> onOpenServer(() -> {
             if (error != null) {
                 broken = true;
                 SCCore.LOGGER.error("无法重载恢复后的过场数据包，已关闭编辑发布", error);
             }
             finish(reply, id, error == null ? Code.RELOAD_FAILED : Code.IO_FAILED);
         }));
+    }
+
+    private boolean restoreFile(ResourceLocation id, CinematicEditorStorage.Prepared file) {
+        try {
+            CinematicEditorStorage.rollback(file);
+            return true;
+        } catch (IOException | RuntimeException exception) {
+            broken = true;
+            SCCore.LOGGER.error("无法恢复过场 {} 的托管文件，已关闭编辑发布", id, exception);
+            return false;
+        }
+    }
+
+    private static List<String> withEditorPack(Collection<String> ids, boolean enabled) {
+        var selection = new ArrayList<>(ids);
+        if (!enabled) selection.remove(CinematicEditorStorage.PACK_ID);
+        else if (!selection.contains(CinematicEditorStorage.PACK_ID)) selection.add(CinematicEditorStorage.PACK_ID);
+        return selection;
+    }
+
+    private void restorePackSelection(boolean packWasEnabled) {
+        var repository = server.getPackRepository();
+        var selected = repository.getSelectedIds();
+        if (selected.contains(CinematicEditorStorage.PACK_ID) != packWasEnabled) {
+            repository.setSelected(withEditorPack(selected, packWasEnabled));
+        }
+        var worldData = server.getWorldData();
+        var config = worldData.getDataConfiguration();
+        var packs = config.dataPacks();
+        var enabled = withEditorPack(packs.getEnabled(), packWasEnabled);
+        // 托管包可能已经被发现；停服时显式禁用，避免原版在下次启动时自动启用。
+        var disabled = withEditorPack(packs.getDisabled(), !packWasEnabled);
+        if (!enabled.equals(packs.getEnabled()) || !disabled.equals(packs.getDisabled())) {
+            worldData.setDataConfiguration(new WorldDataConfiguration(new DataPackConfig(enabled, disabled), config.enabledFeatures()));
+        }
+    }
+
+    private void onOpenServer(Runnable task) {
+        if (stopped) return;
+        server.execute(() -> {
+            if (!stopped && server.isSameThread()) task.run();
+        });
     }
 
     private static void discard(CinematicEditorStorage.Prepared file) {
@@ -182,14 +221,29 @@ final class CinematicEditorPublisher {
     }
 
     private void finish(Consumer<Result> reply, ResourceLocation id, Code code) {
+        unconfirmed = null;
         busy = false;
         reply.accept(new Result(code, id.toString()));
     }
 
     void close() {
+        if (stopped) return;
         stopped = true;
         io.shutdown();
+        var preparation = preparing;
+        preparing = null;
+        if (preparation != null) preparation.thenAccept(staged -> {
+            var file = staged.file();
+            if (file != null) discard(file);
+        });
+        var publication = unconfirmed;
+        unconfirmed = null;
+        if (publication == null) return;
+        var file = publication.file();
+        if (file != null) restoreFile(publication.id(), file);
+        restorePackSelection(publication.packWasEnabled());
     }
 
     private record Stage(@Nullable CinematicScene scene, @Nullable CinematicEditorStorage.Prepared file, @Nullable Code error) {}
+    private record Unconfirmed(ResourceLocation id, @Nullable CinematicEditorStorage.Prepared file, boolean packWasEnabled) {}
 }
