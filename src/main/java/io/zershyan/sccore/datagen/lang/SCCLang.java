@@ -16,7 +16,8 @@ public class SCCLang {
         List<FinalEntry<?>> entryList = new ArrayList<>();
         Stream.of( //添加lang类
                 new SCCKeyLang(),
-                new SCCConfigLang()
+                new SCCConfigLang(),
+                new SCCCinematicLang()
         ).map(SCCLang::initLang).map(
                 list -> list.stream().map(Entry::toLang).toList()
         ).forEach(entryList::addAll);

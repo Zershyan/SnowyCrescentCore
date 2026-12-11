@@ -11,9 +11,18 @@ public class MixinKeyframeAnimationPlayer implements IMixinKeyframeAnimationPlay
     @Shadow(remap = false)
     private int currentTick;
 
+    @Shadow(remap = false)
+    private boolean isLoopStarted;
+
     @Unique
     @Override
     public void sccore$setCurrentTick(int tick) {
         this.currentTick = tick;
+    }
+
+    @Unique
+    @Override
+    public void sccore$setLoopStarted(boolean started) {
+        this.isLoopStarted = started;
     }
 }

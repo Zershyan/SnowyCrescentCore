@@ -1,7 +1,11 @@
 package io.zershyan.sccore;
 
 
+import io.zershyan.sccore.cinematics.server.CinematicCommands;
+import io.zershyan.sccore.cinematics.server.CinematicGameTests;
+import io.zershyan.sccore.cinematics.server.CinematicServer;
 import io.zershyan.sccore.compat.SCCCompatFactory;
+import io.zershyan.sccore.datagen.DataGeneratorHandler;
 import io.zershyan.sccore.example.animation.ExampleAnimations;
 import io.zershyan.sccore.example.message_queue.ExampleMessageQueues;
 import io.zershyan.sccore.example.patchouli.ExamplePatchouli;
@@ -33,17 +37,23 @@ public class SCCore {
         SCCConfigs.doRegister(modContainer);
         SCCCommands.doRegister(modEventBus);
         SCCRegistries.doRegister(modEventBus);
+        CinematicServer.doRegister(neoEventBus);
+        CinematicCommands.doRegister(neoEventBus);
+        CinematicGameTests.doRegister(modEventBus);
+        DataGeneratorHandler.doRegister(modEventBus);
         SCCCompatFactory.register(neoEventBus, modEventBus);
 
         boolean needExample = !FMLEnvironment.production && StartupConfig.enableExample.get();
         if (needExample) {
-            ExampleAnimations.doRegister(neoEventBus);
             ExamplePatchouli.doRegister(neoEventBus, modEventBus);
             ExampleMessageQueues.doRegister(neoEventBus, modEventBus);
             if (dist.isClient()) {
-                ExampleAnimations.doRegisterClient(neoEventBus);
                 ExampleMessageQueues.doRegisterClient(neoEventBus);
             }
+            SCCCompatFactory.PlayerAnimator.testLoadedAndRun(() -> {
+                ExampleAnimations.doRegister(neoEventBus);
+                if (dist.isClient()) ExampleAnimations.doRegisterClient(neoEventBus);
+            });
         }
     }
 

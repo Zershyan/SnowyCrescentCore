@@ -1,5 +1,6 @@
 package io.zershyan.sccore.mixin.playeranimator.client;
 
+import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
 import io.zershyan.sccore.compat.animation.client.FirstPersonCamera;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -33,8 +34,9 @@ public abstract class MixinCamera {
         if (camera != minecraft.gameRenderer.getMainCamera()) return;
 
         LocalPlayer player = minecraft.player;
-        if (player == null || entity != player || detached || reverse || !minecraft.options.getCameraType().isFirstPerson()
-                || !player.isAlive() || player.isSleeping() || player.isSpectator()) {
+        if (CinematicClientHandler.controlsCamera() || player == null || entity != player || detached || reverse
+                || !minecraft.options.getCameraType().isFirstPerson() || !player.isAlive() || player.isSleeping()
+                || player.isSpectator()) {
             sccore$firstPersonCamera.reset();
             return;
         }

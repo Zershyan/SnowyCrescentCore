@@ -8,11 +8,13 @@ import io.zershyan.sccore.compat.animation.api.SCCAnimationApi;
 import io.zershyan.sccore.compat.animation.api.helper.AnimationPlayerHelper;
 import io.zershyan.sccore.compat.animation.core.ClientAnimationRegistry;
 import io.zershyan.sccore.compat.animation.data.ServerAnimation;
+import io.zershyan.sccore.compat.animation.handler.common.MovementAnimationTickHandler;
 import io.zershyan.sccore.compat.animation.network.data.MovementAnimationTickData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -28,6 +30,14 @@ public class AnimationPlayerHandler {
         gameBus.addListener(AnimationPlayerHandler::sendAnimationTick);
         gameBus.addListener(AnimationPlayerHandler::checkValidAnimation);
         gameBus.addListener(AnimationPlayerHandler::clearStopAnimation);
+        gameBus.addListener(AnimationPlayerHandler::logout);
+    }
+
+    private static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        MovementAnimationTickHandler.clear();
+        currentAnimation = null;
+        currentAnimationId = null;
+        lastSentTick = Integer.MIN_VALUE;
     }
 
     public static void sendAnimationTick(ClientTickEvent.Pre event) {
