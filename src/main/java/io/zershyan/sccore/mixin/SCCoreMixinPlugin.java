@@ -1,5 +1,6 @@
 package io.zershyan.sccore.mixin;
 
+import io.zershyan.sccore.compat.yes_steve_model.YsmCompat;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.fml.loading.moddiscovery.ModInfo;
 import org.objectweb.asm.tree.ClassNode;
@@ -23,13 +24,14 @@ public class SCCoreMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage) {
         this.mixinPackage = mixinPackage;
         this.loadedModIds = LoadingModList.get().getMods().stream()
+                .filter(mod -> !YsmCompat.MOD_ID.equals(mod.getModId()) || YsmCompat.VERSION.equals(mod.getVersion().toString()))
                 .map(ModInfo::getModId)
                 .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override
     public String getRefMapperConfig() {
-        return "";
+        return null;
     }
 
     /**

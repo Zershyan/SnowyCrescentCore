@@ -13,7 +13,6 @@ import io.zershyan.sccore.cinematics.network.CinematicPackets;
 import io.zershyan.sccore.cinematics.network.CinematicPackets.ActorAnimation;
 import io.zershyan.sccore.cinematics.network.CinematicPackets.ActorPose;
 import io.zershyan.sccore.cinematics.network.CinematicPackets.Message;
-import io.zershyan.sccore.compat.SCCCompatFactory;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -41,7 +40,6 @@ final class CinematicActors {
     private final CinematicAnchor anchor;
     private final Map<String, Entity> bindings;
     private final boolean restorePose;
-    private final boolean animationsAvailable;
     private final CinematicNpcs npcs;
 
     CinematicActors(CinematicScene scene, CinematicAnchor anchor, Map<String, Entity> bindings,
@@ -50,7 +48,6 @@ final class CinematicActors {
         this.bindings = Map.copyOf(bindings);
         restorePose = scene.options().restoreActorPose();
         npcs = new CinematicNpcs(anchor, restorePose, npcActions);
-        animationsAvailable = SCCCompatFactory.PlayerAnimator.testLoadedAndCall(() -> true, false);
         for (Track track : scene.tracks()) {
             if (track instanceof PoseTrack pose) actor(bindings, pose.role()).pose = pose;
             if (track instanceof AnimationTrack animation) actor(bindings, animation.role()).animation = animation;
@@ -108,7 +105,7 @@ final class CinematicActors {
     private void updateAnimations(double time, double speed, int revision, int now, BiConsumer<ServerPlayer, Message> send, boolean force) {
         for (Actor actor : actors.values()) {
             AnimationTrack animation = actor.animation;
-            Clip clip = !animationsAvailable || animation == null ? null : CinematicSampler.clip(animation, time);
+            Clip clip = animation == null ? null : CinematicSampler.clip(animation, time);
             Clip previous = actor.active;
             actor.active = clip;
             if (previous != null && previous != clip) clearAnimation(actor.player, previous, send);

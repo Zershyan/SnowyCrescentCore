@@ -1,6 +1,6 @@
 package io.zershyan.sccore.compat;
 
-import io.zershyan.sccore.compat.animation.SCCoreAnimation;
+import io.zershyan.sccore.compat.yes_steve_model.YsmCompat;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -9,8 +9,7 @@ import java.util.Set;
 
 public class SCCCompatFactory {
     private static final Set<ICompatUtils> compatUtils = new HashSet<>();
-
-    public static final SCCoreAnimation PlayerAnimator = addCompat(new SCCoreAnimation());
+    public static final YsmCompat YSM = addCompat(new YsmCompat());
 
     private static <T extends ICompatUtils> T addCompat(T utils) {
         if (compatUtils.add(utils)) {

@@ -21,10 +21,21 @@ version = "${baseVersion}+build.${buildNumber}"
 sourceSets.main.resources {
     srcDir('src/generated/resources')
     exclude("**/*.bbmodel") // BlockBench project files
-    exclude("src/generated/**/.cache") // datagen cache files
+    exclude('**/.cache/**')
 }
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'YetAnotherYesSteveModel'
+                url = 'https://github.com/lhx28/YetAnotherYesSteveModel/releases/download'
+                patternLayout { artifact '[revision]/[artifact].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'lhx28.ysm' }
+    }
     mavenLocal()
     flatDir {
         dir 'libs'
@@ -35,14 +46,6 @@ repositories {
     maven { //mirror
         name = "ModMaven"
         url = "https://modmaven.dev"
-    }
-    maven {
-        name "KosmX's maven"
-        url 'https://maven.kosmx.dev/'
-    }
-    maven {
-        name = "Illusive Soulworks maven"
-        url = "https://maven.theillusivec4.top/"
     }
     maven {
         url "https://maven.blamejared.com"
@@ -125,23 +128,20 @@ neoForge {
 
 configurations {
     runtimeClasspath.extendsFrom(localRuntime)
-    compileClasspath.extendsFrom(localCompile)
-
     runtimeClasspath.extendsFrom(localImpl)
     compileClasspath.extendsFrom(localImpl)
 }
 
 dependencies {
+    def ysm = 'lhx28.ysm:YSM_3.0_1.21.1_NeoForge_21.1.228:1.21.1@jar'
+    compileOnly ysm
+    if (providers.gradleProperty('sccoreWithYsm').present) localRuntime ysm
+
     //Patchouli
     localImpl "vazkii.patchouli:Patchouli:1.21.1-93-NEOFORGE"
 
     //JEI
     localImpl "curse.maven:jei-238222:7420587"
-
-    //player animator
-    def animationScope = providers.gradleProperty('sccoreWithoutPlayerAnimator').isPresent() ? 'localCompile' : 'localImpl'
-    add(animationScope, "dev.kosmx.player-anim:player-animation-lib-forge:2.0.1+1.21.1")
-    add(animationScope, "io.github.kosmx.bendy-lib:bendy-lib-forge:5.1")
 
     if (!gradle.startParameter.taskNames.any {
         it.tokenize(':').last() in ['runServer', 'runGameTestServer', 'createServerLaunchScript', 'createGameTestServerLaunchScript']
@@ -150,6 +150,21 @@ dependencies {
         localRuntime "curse.maven:jade-324717:7545219"
     }
 }
+
+sourceSets.test {
+    compileClasspath += sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.compileClasspath
+}
+
+tasks.register('animationTest', JavaExec) {
+    group = 'verification'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    workingDir = layout.buildDirectory.get().asFile
+    mainClass = 'io.zershyan.sccore.animation.AnimationChecks'
+}
+
+tasks.named('check') { dependsOn 'animationTest' }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
     var replaceProperties = [

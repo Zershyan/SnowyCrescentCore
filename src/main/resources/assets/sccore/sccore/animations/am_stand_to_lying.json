@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "author": "Zershyan",
+  "description": "fix in 1.20.1 from CreatorGalaxy",
+  "duration": 5,
+  "joints": {
+    "root": {
+      "yaw": [[0,0]],
+      "roll": [[0,0]],
+      "pitch": [[0,0],[5,90.000003,"quad_in_out"]],
+      "y": [[0,0],[5,9.970448,"quad_in_out"]],
+      "x": [[0,0]],
+      "z": [[0,0]]
+    }
+  }
+}

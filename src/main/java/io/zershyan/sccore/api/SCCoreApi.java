@@ -1,5 +1,6 @@
 package io.zershyan.sccore.api;
 
+import io.zershyan.sccore.api.animation.AnimationPlayer;
 import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.message_queue.MessageQueue;
 import io.zershyan.sccore.cinematics.server.CinematicServer;
@@ -9,6 +10,7 @@ import io.zershyan.sccore.registry.message_queue.MessageQueueType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -21,6 +23,10 @@ import java.util.function.Supplier;
  * SnowyCrescentCore 对外核心 API 门面。
  */
 public class SCCoreApi {
+    public static AnimationPlayer animations(Player player) {
+        return new AnimationPlayer(player);
+    }
+
     public static CinematicApi cinematics(MinecraftServer server) {
         return CinematicServer.api(server);
     }

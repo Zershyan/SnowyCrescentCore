@@ -1,0 +1,65 @@
+{
+  "format_version": 1,
+  "author": "Zershyan",
+  "description": "waltz lady",
+  "duration": 81,
+  "loop_from": 2,
+  "joints": {
+    "head": {
+      "y": [[0,0]],
+      "z": [[0,0]],
+      "x": [[0,0]],
+      "yaw": [[0,0]],
+      "roll": [[0,0]],
+      "pitch": [[0,0],[1,6.794629,"quad_in_out"],[81,6.794629,"quad_in_out"]]
+    },
+    "root": {
+      "yaw": [[0,0],[1,180.000005,"quad_in_out"],[41,180.000005,"quad_in_out"],[81,180.000005,"quad_in_out"]],
+      "roll": [[0,0]],
+      "pitch": [[0,0],[1,0,"quad_in_out"],[20,2,"quad_in_out"],[25,0,"quad_in_out"],[41,0,"quad_in_out"],[60,-2,"quad_in_out"],[65,0,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "y": [[0,0],[1,0,"quad_in_out"],[8,0.44,"quad_in_out"],[20,-0.16,"quad_in_out"],[25,0.4,"quad_in_out"],[35,0,"quad_in_out"],[41,0,"quad_in_out"],[48,1,"quad_in_out"],[55,0.44,"quad_in_out"],[60,-0.16,"quad_in_out"],[65,0.4,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "x": [[0,0],[8,0,"quad_in_out"],[15,-0.2,"quad_in_out"],[20,-0.8,"quad_in_out"],[25,-2.2,"quad_in_out"],[35,-5,"quad_in_out"],[41,-5,"quad_in_out"],[55,-4.8,"quad_in_out"],[60,-4.2,"quad_in_out"],[65,-2.8,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "z": [[0,0],[1,-8,"quad_in_out"],[8,-14.6,"quad_in_out"],[15,-19,"quad_in_out"],[20,-20.719999,"quad_in_out"],[25,-22.799999,"quad_in_out"],[41,-22.799999,"quad_in_out"],[48,-16.200001,"quad_in_out"],[55,-11.8,"quad_in_out"],[60,-10.08,"quad_in_out"],[65,-8,"quad_in_out"],[75,-8,"quad_in_out"],[81,-8,"quad_in_out"]]
+    },
+    "right_arm": {
+      "yaw": [[0,0],[1,74.999999,"quad_in_out"],[81,74.999999,"quad_in_out"]],
+      "roll": [[0,0],[1,33.000001,"quad_in_out"],[81,33.000001,"quad_in_out"]],
+      "y": [[0,0]],
+      "z": [[0,0],[1,-1.3,"quad_in_out"],[81,-1.3,"quad_in_out"]],
+      "x": [[0,0]],
+      "pitch": [[0,0],[1,-61.000003,"quad_in_out"],[81,-61.000003,"quad_in_out"]]
+    },
+    "left_arm": {
+      "roll": [[0,0],[1,86.559138,"quad_in_out"],[81,86.559138,"quad_in_out"]],
+      "yaw": [[0,0],[1,13.832903,"quad_in_out"],[81,13.832903,"quad_in_out"]],
+      "pitch": [[0,0],[1,-108.639746,"quad_in_out"],[81,-108.639746,"quad_in_out"]],
+      "y": [[0,0],[1,-0.674078,"quad_in_out"],[81,-0.674078,"quad_in_out"]],
+      "z": [[0,0],[1,-0.856378,"quad_in_out"],[81,-0.856378,"quad_in_out"]],
+      "x": [[0,0],[1,0.714641,"quad_in_out"],[81,0.714641,"quad_in_out"]]
+    },
+    "left_forearm": {
+      "pitch": [[0,0],[1,21.487628,"quad_in_out"],[81,21.487628,"quad_in_out"]]
+    },
+    "right_leg": {
+      "yaw": [[0,0],[1,0,"quad_in_out"],[15,-0.361175,"quad_in_out"],[25,-0.442934,"quad_in_out"],[35,0,"quad_in_out"],[41,0,"quad_in_out"],[55,0,"quad_in_out"],[60,0.175899,"quad_in_out"],[65,-1.725641,"quad_in_out"],[81,0,"quad_in_out"]],
+      "roll": [[0,0],[1,0,"quad_in_out"],[15,12.583399,"quad_in_out"],[25,14.994475,"quad_in_out"],[35,0,"quad_in_out"],[41,0,"quad_in_out"],[55,0,"quad_in_out"],[60,5.043614,"quad_in_out"],[65,14.527495,"quad_in_out"],[72,23.447401,"quad_in_out"],[81,0,"quad_in_out"]],
+      "pitch": [[0,0],[1,0,"quad_in_out"],[2,-15.479719,"quad_in_out"],[8,-42.11077,"quad_in_out"],[15,-0.03982,"quad_in_out"],[25,-0.059886,"quad_in_out"],[35,0,"quad_in_out"],[41,0,"quad_in_out"],[48,-38.63712,"quad_in_out"],[55,-8.813937,"quad_in_out"],[60,0,"quad_in_out"],[65,7.310078,"quad_in_out"],[81,0,"quad_in_out"]],
+      "y": [[0,0],[1,0,"quad_in_out"],[2,0.342857,"quad_in_out"],[8,0.754286,"quad_in_out"],[15,0,"quad_in_out"],[41,0,"quad_in_out"],[48,0.473966,"quad_in_out"],[55,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "z": [[0,0],[1,0.1,"quad_in_out"],[2,-0.174285,"quad_in_out"],[8,-0.654285,"quad_in_out"],[15,0.1,"quad_in_out"],[41,0.1,"quad_in_out"],[48,-0.255474,"quad_in_out"],[55,0.1,"quad_in_out"],[81,0.1,"quad_in_out"]]
+    },
+    "right_shin": {
+      "pitch": [[0,0],[1,0,"quad_in_out"],[2,11.789839,"quad_in_out"],[8,31.521436,"quad_in_out"],[15,15,"quad_in_out"],[25,0,"quad_in_out"],[41,0,"quad_in_out"],[48,20.308278,"quad_in_out"],[55,0,"quad_in_out"],[81,0,"quad_in_out"]]
+    },
+    "left_leg": {
+      "yaw": [[0,0],[1,0,"quad_in_out"],[15,0.480154,"quad_in_out"],[20,1.173935,"quad_in_out"],[25,2.021811,"quad_in_out"],[32,5.52947,"quad_in_out"],[41,0,"quad_in_out"],[48,-3.481215,"quad_in_out"],[60,-1.821834,"quad_in_out"],[65,1.14068,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "roll": [[0,0],[1,0,"quad_in_out"],[15,-2.798564,"quad_in_out"],[20,-5.76342,"quad_in_out"],[25,-15.011953,"quad_in_out"],[32,-24.399075,"quad_in_out"],[41,0,"quad_in_out"],[48,-1.616583,"quad_in_out"],[55,-11.826383,"quad_in_out"],[60,-12.578919,"quad_in_out"],[65,-14.195199,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "pitch": [[0,0],[1,0,"quad_in_out"],[8,25.291618,"quad_in_out"],[15,10.501792,"quad_in_out"],[20,3.030463,"quad_in_out"],[25,-4.645491,"quad_in_out"],[32,-3.941956,"quad_in_out"],[41,0,"quad_in_out"],[48,36.475717,"quad_in_out"],[55,3.172638,"quad_in_out"],[60,-9.389739,"quad_in_out"],[65,2.211318,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "y": [[0,0],[1,0,"quad_in_out"],[25,0.425537,"quad_in_out"],[41,0,"quad_in_out"],[60,0,"quad_in_out"],[65,-0.246857,"quad_in_out"],[75,0,"quad_in_out"],[81,0,"quad_in_out"]],
+      "z": [[0,0],[1,-0.1,"quad_in_out"],[25,-0.496819,"quad_in_out"],[41,-0.1,"quad_in_out"],[81,-0.1,"quad_in_out"]],
+      "x": [[0,0]]
+    },
+    "left_shin": {
+      "pitch": [[0,0],[1,0,"quad_in_out"],[8,11.649476,"quad_in_out"],[15,0,"quad_in_out"],[41,0,"quad_in_out"],[48,14.897542,"quad_in_out"],[55,8,"quad_in_out"],[65,0,"quad_in_out"],[81,0,"quad_in_out"]]
+    }
+  }
+}

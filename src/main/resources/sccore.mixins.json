@@ -5,24 +5,23 @@
 	"compatibilityLevel": "JAVA_21",
 	"plugin": "io.zershyan.sccore.mixin.SCCoreMixinPlugin",
 	"mixins": [
-		"playeranimator.common.MixinEntity",
-		"playeranimator.common.MixinLivingEntity",
 		"sccore.common.MixinCinematicMob",
 		"sccore.common.MixinCinematicServerInput",
 		"sccore.common.MixinMinecraftServer"
 	],
 	"client": [
-		"playeranimator.client.MixinCamera",
-		"playeranimator.client.MixinFactoryHolder",
-		"playeranimator.client.MixinKeyframeAnimationPlayer",
-		"playeranimator.client.MixinPlayerRenderer",
 		"sccore.client.MixinCinematicCamera",
 		"sccore.client.MixinCinematicInput",
 		"sccore.client.MixinCinematicMouse",
 		"sccore.client.MixinCinematicRenderEnvironment",
 		"sccore.client.MixinCinematicSkyTime",
 		"sccore.client.MixinCinematicWeather",
-		"sccore.client.MixinMinecraft"
+		"sccore.client.MixinMinecraft",
+		"sccore.client.MixinLivingEntityRenderer",
+		"sccore.client.MixinAgeableListModel",
+		"sccore.client.MixinPlayerModel",
+		"yes_steve_model.client.MixinPlayerAnimatableCapability",
+		"yes_steve_model.client.MixinGeoModelState"
 	],
 	"injectors": {
 		"defaultRequire": 1
