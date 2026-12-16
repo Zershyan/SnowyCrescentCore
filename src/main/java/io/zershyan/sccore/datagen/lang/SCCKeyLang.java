@@ -10,6 +10,7 @@ public class SCCKeyLang extends SCCLang {
 
     @Override
     protected void init() {
+        addFinalEntry("key.sccore.toggle_first_person", "Toggle True First Person", "切换真实第一人称");
         String name = SCCore.class.getSimpleName();
         addFinalEntry(RESOURCE_KEY, name + "资源", "Resources for " + name);
     }

@@ -4,6 +4,7 @@ import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.animation.AnimationLayers;
 import io.zershyan.sccore.animation.AnimationLibrary;
 import io.zershyan.sccore.animation.AnimationPose;
+import io.zershyan.sccore.animation.client.vanilla.FirstPersonHandler;
 import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.RegisterAnimationsEvent;
 import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
@@ -42,6 +43,7 @@ public final class AnimationClient {
             clips = AnimationLibrary.merge(registration.entries(), resources);
         })));
         CinematicMotion.doRegister(gameBus);
+        FirstPersonHandler.doRegister(modBus, gameBus);
         gameBus.addListener(AnimationClient::applyMovement);
     }
 

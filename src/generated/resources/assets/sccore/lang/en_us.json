@@ -166,7 +166,9 @@
   "command.sccore.cg.stopped": "Stopped cinematic session %s.",
   "key.sccore.cg.editor_return": "Return to cinematic editor",
   "key.sccore.cg.skip": "Skip cinematic",
+  "key.sccore.toggle_first_person": "Toggle True First Person",
   "sccore.configuration.developmentConfig": "Development Config",
   "sccore.configuration.enableExample": "Enable SCCore Code Example",
+  "sccore.configuration.real_first_person": "True First Person",
   "sccore.resources": "SCCore资源"
 }
