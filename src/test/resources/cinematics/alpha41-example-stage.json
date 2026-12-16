@@ -1,0 +1,297 @@
+{
+  "duration_ticks": 300,
+  "format_version": 2,
+  "options": {
+    "hide_hud": true,
+    "skip": "majority"
+  },
+  "tracks": [
+    {
+      "type": "sccore:camera",
+      "shots": [
+        {
+          "aim": {
+            "point": [
+              0.0,
+              1.3,
+              4.0
+            ],
+            "relative_to_scene": true
+          },
+          "easing": "smoothstep",
+          "end": 155,
+          "interpolation": "catmull_rom",
+          "keys": [
+            {
+              "fov": 76.0,
+              "position": [
+                -2.0,
+                2.4,
+                -4.0
+              ],
+              "tick": 0
+            },
+            {
+              "fov": 69.0,
+              "position": [
+                -4.0,
+                2.8,
+                0.0
+              ],
+              "roll": -3.0,
+              "tick": 75
+            },
+            {
+              "fov": 65.0,
+              "position": [
+                -1.0,
+                3.0,
+                2.0
+              ],
+              "tick": 155
+            }
+          ],
+          "start": 0
+        },
+        {
+          "aim": {
+            "role": "puppet"
+          },
+          "easing": "smoothstep",
+          "end": 300,
+          "keys": [
+            {
+              "fov": 65.0,
+              "position": [
+                4.0,
+                2.6,
+                0.0
+              ],
+              "tick": 155
+            },
+            {
+              "fov": 69.0,
+              "position": [
+                4.0,
+                3.0,
+                1.0
+              ],
+              "roll": 3.0,
+              "tick": 300
+            }
+          ],
+          "start": 155
+        }
+      ]
+    },
+    {
+      "type": "sccore:player_pose",
+      "keys": [
+        {
+          "position": [
+            0.0,
+            0.0,
+            2.0
+          ],
+          "tick": 0
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 80
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 155,
+          "yaw": 55.0
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            5.0
+          ],
+          "tick": 300,
+          "yaw": 55.0
+        }
+      ],
+      "role": "lead"
+    },
+    {
+      "type": "sccore:player_animation",
+      "clips": [
+        {
+          "animation": "sccore:waltz_lady",
+          "end": 265,
+          "start": 155
+        }
+      ],
+      "role": "lead"
+    },
+    {
+      "type": "sccore:npc",
+      "keys": [
+        {
+          "position": [
+            -2.0,
+            0.0,
+            2.0
+          ],
+          "tick": 0
+        },
+        {
+          "position": [
+            -2.0,
+            0.0,
+            5.0
+          ],
+          "tick": 95
+        },
+        {
+          "head_yaw": 45.0,
+          "pitch": -5.0,
+          "position": [
+            -2.0,
+            0.0,
+            5.0
+          ],
+          "tick": 220
+        }
+      ],
+      "role": "guide"
+    },
+    {
+      "type": "sccore:virtual_actor",
+      "clips": [
+        {
+          "animation": "sccore:waltz_lady",
+          "end": 260,
+          "start": 0
+        }
+      ],
+      "keys": [
+        {
+          "position": [
+            2.0,
+            0.0,
+            4.0
+          ],
+          "tick": 0,
+          "yaw": 180.0
+        },
+        {
+          "position": [
+            3.0,
+            0.0,
+            5.0
+          ],
+          "tick": 300,
+          "yaw": 160.0
+        }
+      ],
+      "model": "player",
+      "role": "puppet"
+    },
+    {
+      "type": "sccore:presentation",
+      "environment": [
+        {
+          "day_time": 1200,
+          "fog_color": 11189196,
+          "fog_distance": 140.0,
+          "rain": 0.0,
+          "thunder": 0.0,
+          "tick": 0
+        },
+        {
+          "day_time": 12600,
+          "fog_color": 4541047,
+          "fog_distance": 54.0,
+          "rain": 0.55,
+          "thunder": 0.15,
+          "tick": 55
+        },
+        {
+          "day_time": 17000,
+          "fog_color": 6318484,
+          "fog_distance": 100.0,
+          "rain": 0.0,
+          "thunder": 0.0,
+          "tick": 300
+        }
+      ],
+      "overlays": [
+        {
+          "fade": 0.8,
+          "letterbox": 0.11,
+          "tick": 0
+        },
+        {
+          "letterbox": 0.11,
+          "tick": 20
+        },
+        {
+          "letterbox": 0.11,
+          "tick": 268
+        },
+        {
+          "fade": 1.0,
+          "tick": 300
+        }
+      ],
+      "particles": [
+        {
+          "count": 12,
+          "particle": "minecraft:end_rod",
+          "position": [
+            0.0,
+            2.4,
+            4.0
+          ],
+          "spread": 0.7,
+          "tick": 30,
+          "velocity": [
+            0.0,
+            0.03,
+            0.0
+          ]
+        }
+      ],
+      "shakes": [
+        {
+          "degrees": 2.5,
+          "end": 178,
+          "start": 155
+        }
+      ],
+      "sounds": [
+        {
+          "sound": "minecraft:block.note_block.chime",
+          "tick": 24,
+          "volume": 0.85
+        }
+      ],
+      "subtitles": [
+        {
+          "end": 94,
+          "start": 8,
+          "text": "cinematic.sccore.stage.opening",
+          "translate": true
+        },
+        {
+          "end": 250,
+          "start": 156,
+          "text": "cinematic.sccore.stage.cut",
+          "translate": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 package io.zershyan.sccore.cinematics.server;
 
+import com.google.gson.JsonObject;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicAnchor;
+import io.zershyan.sccore.api.cinematics.CinematicScene;
 import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
 import io.zershyan.sccore.cinematics.CinematicEditorDraft;
@@ -19,13 +21,18 @@ import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Code
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Result;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Upload;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorTransfer;
+import io.zershyan.sccore.util.json.JsonDocuments;
+import net.minecraft.SharedConstants;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.TickTask;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.players.ServerOpListEntry;
+import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -35,6 +42,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -60,7 +68,7 @@ public final class CinematicEditorGameTests {
         rejectsDocument(test, new byte[]{(byte) 0xc3, 0x28});
         rejectsDocument(test, new byte[CinematicCodecs.MAX_JSON_BYTES + 1]);
         var json = CinematicSceneJson.fromScene(CinematicSample.stage()).json().toString();
-        rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":2").getBytes(StandardCharsets.UTF_8));
+        rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":3").getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1.5").getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1,\"format_version\":1").getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, json.replace("sccore:camera", "test:unknown_track").getBytes(StandardCharsets.UTF_8));
@@ -170,63 +178,79 @@ public final class CinematicEditorGameTests {
         }
     }
 
-    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, timeoutTicks = RELOAD_TIMEOUT_TICKS)
-    public static void editorPublishesAndRollsBack(GameTestHelper test) {
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_alpha41_upgrade", timeoutTicks = RELOAD_TIMEOUT_TICKS)
+    public static void editorPublishesAndRollsBack(GameTestHelper test) throws IOException {
         var server = test.getLevel().getServer();
         var cinematics = Objects.requireNonNull(CinematicServer.get(server));
         var catalog = cinematics.catalog();
-        var id = SCCore.id("gametest/scene_" + UUID.randomUUID());
-        var oldScene = CinematicSample.hall();
-        var newScene = CinematicSample.stage();
-        var rollbackNext = new AtomicBoolean();
-        var publisher = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, selection -> rollbackNext.getAndSet(false)
-                ? CompletableFuture.failedFuture(new IOException("GameTest 注入一次重载失败")) : server.reloadResources(selection));
-        var response = new AtomicReference<Result>();
+        var id = SCCore.id("gametest/alpha41_scene_" + UUID.randomUUID());
         var path = sceneFile(server, id);
-        byte[] legacy = new CinematicEditorDraft(id, "", "", oldScene).export();
-        var source = CinematicSceneJson.fromScene(newScene).json();
-        var extensions = new com.google.gson.JsonObject();
+        var fixtureDirectory = Objects.requireNonNull(System.getProperty("sccore.gameTestFixtures"), "缺少过场回归夹具目录");
+        byte[] legacy = Files.readAllBytes(Path.of(fixtureDirectory, "cinematics", "alpha41-example-stage.json"));
+        var source = JsonDocuments.read(legacy, CinematicCodecs.MAX_JSON_BYTES);
+        test.assertValueEqual(source.get("format_version").getAsInt(), 2, "夹具必须来自 Alpha 41 的 V2 样例");
+        var oldDocument = CinematicSceneJson.read(legacy);
+        var normalized = source.deepCopy();
+        normalized.addProperty("format_version", CinematicScene.FORMAT_VERSION);
+        test.assertValueEqual(oldDocument.json(), normalized, "加载旧 V2 只应归一根版本编号");
+        test.assertValueEqual(oldDocument.scene().options().skipMode(), CinematicScene.SkipMode.MAJORITY, "保留 Alpha 样例的过场功能");
+        byte[] normalizedLegacy = CinematicSceneJson.write(oldDocument);
+        var legacyRevision = CinematicEditorStorage.digest(legacy);
+
+        var extensions = new JsonObject();
         extensions.addProperty("test:notes", "发布后仍可读取");
         source.add("extensions", extensions);
         var key = source.getAsJsonArray("tracks").get(0).getAsJsonObject().getAsJsonArray("shots")
                 .get(0).getAsJsonObject().getAsJsonArray("keys").get(0).getAsJsonObject();
         key.addProperty("future_optional", true);
-        var draft = new CinematicEditorDraft(id, "", "", CinematicSceneJson.fromJson(source));
+        var draft = new CinematicEditorDraft(id, CinematicEditorStorage.PACK_ID, legacyRevision, CinematicSceneJson.fromJson(source));
         draft.edit(doc -> CinematicEditorTimeline.capture(doc, 0, 0, Map.of("fov", "90")));
-        test.assertTrue(draft.undo() && draft.redo() && draft.document().has("extensions"), "编辑与历史必须保留扩展");
-        var expectedDocument = draft.document();
-        var currentScene = draft.scene();
+        test.assertTrue(draft.undo() && draft.redo() && draft.document().has("extensions"), "编辑与历史必须保留旧文档的扩展");
+        var expected = CinematicSceneJson.fromJson(draft.document());
         byte[] current = draft.export();
+
+        var storage = new CinematicEditorStorage(server.getWorldPath(LevelResource.DATAPACK_DIR),
+                SharedConstants.getCurrentVersion().getPackVersion(PackType.SERVER_DATA));
+        CinematicEditorStorage.commit(storage.prepare(id, "", legacy));
+        var repository = server.getPackRepository();
+        repository.reload();
+        var selection = new LinkedHashSet<>(repository.getSelectedIds());
+        selection.add(CinematicEditorStorage.PACK_ID);
+        var loaded = server.reloadResources(List.copyOf(selection));
+
+        var rollbackNext = new AtomicBoolean(true);
+        var publisher = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, packs -> rollbackNext.getAndSet(false)
+                ? CompletableFuture.failedFuture(new IOException("GameTest 注入一次重载失败")) : server.reloadResources(packs));
+        var response = new AtomicReference<Result>();
         var first = new Upload(id, "", true, legacy.length);
         test.assertValueEqual(publisher.rejection(new Upload(SCCore.id(CinematicSample.ID), "", true, legacy.length)), Code.CONFLICT, "内置场景不能被覆盖");
-        publisher.publish(first, legacy, () -> true, response::set);
         var sequence = test.startSequence();
-        sequence.thenWaitUntil(() -> successfulReply(test, response, Code.OK)).thenExecute(() -> {
-            test.assertValueEqual(catalog.find(id), oldScene, "首次发布须通过实际数据包重载");
-            var revision = catalog.revision(id);
-            test.assertTrue(revision.equals(CinematicEditorStorage.digest(legacy)) && Files.isRegularFile(path), "目录须保留托管来源和磁盘版本");
+        sequence.thenWaitUntil(() -> test.assertTrue(loaded.isDone(), "等待世界载入旧 V2 托管文件")).thenExecute(() -> {
+            loaded.join();
+            test.assertValueEqual(catalog.document(id), oldDocument, "旧文件必须从世界数据包实际载入");
+            test.assertTrue(legacyRevision.equals(catalog.revision(id)) && Arrays.equals(read(path), legacy), "读取旧文件不改磁盘，修订号仍用原始字节");
             test.assertValueEqual(publisher.rejection(first), Code.CONFLICT, "禁止覆盖陈旧版本");
-            response.set(null);
-            rollbackNext.set(true);
-            publisher.publish(new Upload(id, revision, true, current.length), current, () -> true, response::set);
+            publisher.publish(new Upload(id, draft.base(id), true, current.length), current, () -> true, response::set);
         }).thenWaitUntil(() -> successfulReply(test, response, Code.RELOAD_FAILED)).thenExecute(() -> {
-            test.assertValueEqual(catalog.find(id), oldScene, "失败后恢复旧场景");
-            test.assertTrue(Arrays.equals(read(path), legacy), "失败后恢复原文件字节");
+            test.assertValueEqual(catalog.document(id), oldDocument, "失败后恢复旧场景");
+            test.assertTrue(Arrays.equals(read(path), legacy), "失败后逐字节恢复 Alpha 41 原文件");
+            assertReopens(test, server, id, oldDocument, legacyRevision);
             response.set(null);
             publisher.publish(new Upload(id, catalog.revision(id), true, current.length), current, () -> true, response::set);
         }).thenWaitUntil(() -> successfulReply(test, response, Code.OK)).thenExecute(() -> {
-            test.assertValueEqual(catalog.find(id), currentScene, "恢复后可正常再次发布");
-            var published = Objects.requireNonNull(catalog.document(id)).json();
-            test.assertValueEqual(published, expectedDocument, "发布与重载必须保留完整原文档");
-            test.assertTrue(published.toString().contains("future_optional"), "编辑的关键帧不能丢失其他字段");
+            var published = Objects.requireNonNull(catalog.document(id));
+            test.assertValueEqual(published, expected, "发布与重载必须保留完整原文档");
+            test.assertTrue(published.json().toString().contains("future_optional"), "编辑的关键帧不能丢失其他字段");
+            test.assertValueEqual(published.scene().formatVersion(), CinematicScene.FORMAT_VERSION, "升级发布只写 V1");
             publisher.close();
             test.assertTrue(Arrays.equals(read(path), current), "停服不能回滚已经确认的场景");
+            assertReopens(test, server, id, expected, CinematicEditorStorage.digest(current));
         });
         var overwriteReload = new CompletableFuture<Void>();
         var overwrites = new AtomicInteger();
         var stopped = new AtomicBoolean();
         var overwriteReply = new AtomicReference<Result>();
-        var overwrite = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, selection -> {
+        var overwrite = new CinematicEditorPublisher(server, catalog, cinematics::editorPlayable, packs -> {
             overwrites.incrementAndGet();
             return overwriteReload;
         });
@@ -234,7 +258,7 @@ public final class CinematicEditorGameTests {
                 legacy, () -> true, overwriteReply::set))
                 .thenWaitUntil(() -> test.assertTrue(overwrites.get() == 1, "覆盖已进入待确认重载"))
                 .thenExecute(() -> {
-                    test.assertTrue(Arrays.equals(read(path), legacy), "停服前覆盖文件确已写入");
+                    test.assertTrue(Arrays.equals(read(path), normalizedLegacy), "直接上传旧 V2 也只写入 V1");
                     server.tell(new TickTask(server.getTickCount(), () -> {
                         overwriteReload.completeExceptionally(new IOException("GameTest 注入迟到的重载失败"));
                         overwrite.close();
@@ -249,6 +273,16 @@ public final class CinematicEditorGameTests {
                         deleteScene(path);
                     }
                 }).thenSucceed();
+    }
+
+    private static void assertReopens(GameTestHelper test, MinecraftServer server, ResourceLocation id,
+                                      CinematicSceneJson.Document expected, String revision) {
+        try (var resources = new MultiPackResourceManager(PackType.SERVER_DATA, server.getPackRepository().openAllSelected())) {
+            var fresh = new CinematicCatalog(Map.of());
+            fresh.publish(new CinematicCatalog.Listener().prepare(resources, InactiveProfiler.INSTANCE));
+            test.assertValueEqual(fresh.document(id), expected, "重新打开世界数据包时必须从磁盘恢复文档");
+            test.assertValueEqual(fresh.revision(id), revision, "重新打开后修订号仍来自磁盘字节");
+        }
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown", timeoutTicks = RELOAD_TIMEOUT_TICKS)

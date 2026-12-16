@@ -9,22 +9,28 @@ import java.io.IOException;
 
 /** 读写过场资源文档，不依赖游戏世界。可选扩展和未识别字段不参与播放，但会随文档保存。 */
 public final class CinematicSceneJson {
-    /** 读取 UTF-8 文档，校验唯一受支持的过场格式版本及其播放数据。 */
+    private static final int ALPHA_FORMAT_VERSION = 2;
+
+    /** 读取 UTF-8 文档。Alpha 的 V2 只更换根版本编号，按 V1 校验；不会修改来源文件。 */
     public static Document read(byte[] bytes) throws IOException {
         var json = JsonDocuments.read(bytes, CinematicCodecs.MAX_JSON_BYTES);
-        var version = json.get("format_version");
-        if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
-            throw new IOException("format_version 必须是数字 " + CinematicScene.FORMAT_VERSION);
-        }
-        try {
-            if (version.getAsBigDecimal().intValueExact() != CinematicScene.FORMAT_VERSION) {
-                throw new IOException("不支持的过场格式版本: " + version);
-            }
-        } catch (ArithmeticException | NumberFormatException exception) {
-            throw new IOException("无效的过场格式版本: " + version, exception);
-        }
+        int version = readVersion(json);
+        if (version == ALPHA_FORMAT_VERSION) json.addProperty("format_version", CinematicScene.FORMAT_VERSION);
+        else if (version != CinematicScene.FORMAT_VERSION) throw new IOException("不支持的过场格式版本: " + version);
         var scene = CinematicCodecs.SCENE.parse(JsonOps.INSTANCE, json).getOrThrow(IOException::new);
         return new Document(scene, json);
+    }
+
+    private static int readVersion(JsonObject json) throws IOException {
+        var value = json.get("format_version");
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IOException("format_version 必须是整数");
+        }
+        try {
+            return value.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new IOException("无效的过场格式版本: " + value, exception);
+        }
     }
 
     /** 验证调用方编辑后的 JSON，返回独立快照；不就地改写输入。 */

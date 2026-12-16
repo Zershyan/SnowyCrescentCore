@@ -193,7 +193,7 @@ public final class CinematicGameTests {
         var restored = CinematicSceneJson.read(encoded).scene();
         test.assertTrue(hall.formatVersion() == 1 && restored.formatVersion() == 1 && scene.equals(restored), "完整过场统一使用 V1");
         test.assertTrue(CinematicValidation.validate(new CinematicScene(2, scene.durationTicks(), scene.options(), scene.tracks())).isError(),
-                "不再接受未发布的 V2 格式编号");
+                "播放模型只接受 V1；Alpha 编号由 JSON 文档入口归一");
         var packet = new ToClient(UUID.randomUUID(), 1, new Clock(3, 1, 18.5, 4, true, 100));
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
