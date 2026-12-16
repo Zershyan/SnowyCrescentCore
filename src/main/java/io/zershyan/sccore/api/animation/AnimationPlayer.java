@@ -22,19 +22,18 @@ public record AnimationPlayer(Player player) {
     public void play(ResourceLocation layer, ResourceLocation animation, int lifetime, int priority, float speed, float weight) {
         var next = new HashMap<>(layers());
         next.put(Objects.requireNonNull(layer), new Playback(animation, player.level().getGameTime(), priority, lifetime, speed, weight));
-        player.setData(AnimationAttachments.writable(player), new AnimationLayers(next));
+        AnimationAttachments.replace(player, new AnimationLayers(next));
     }
 
     public boolean stop(ResourceLocation layer) {
         var next = new HashMap<>(layers());
         if (next.remove(layer) == null) return false;
-        if (next.isEmpty()) clear();
-        else player.setData(AnimationAttachments.writable(player), new AnimationLayers(next));
+        AnimationAttachments.replace(player, new AnimationLayers(next));
         return true;
     }
 
     public void clear() {
-        player.removeData(AnimationAttachments.writable(player));
+        AnimationAttachments.replace(player, AnimationLayers.EMPTY);
     }
 
     public Map<ResourceLocation, Playback> layers() {

@@ -1,6 +1,8 @@
 package io.zershyan.sccore.cinematics.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zershyan.sccore.animation.client.AnimationCamera;
+import io.zershyan.sccore.animation.client.AnimationClient;
 import io.zershyan.sccore.cinematics.CinematicSampler.View;
 import io.zershyan.sccore.cinematics.network.CinematicPackets;
 import net.minecraft.client.Camera;
@@ -67,7 +69,7 @@ public final class CinematicClientHandler {
     }
 
     private static void move(MovementInputUpdateEvent event) {
-        if (!locked() || event.getEntity() != Minecraft.getInstance().player) return;
+        if (event.getEntity() != Minecraft.getInstance().player || !(locked() || AnimationClient.controlsMovement())) return;
         var input = event.getInput();
         input.leftImpulse = 0;
         input.forwardImpulse = 0;
@@ -88,11 +90,11 @@ public final class CinematicClientHandler {
         if (!event.usedConfiguredFov()) return;
         View view = view(event.getCamera(), (float) event.getPartialTick());
         if (view != null) event.setFOV(view.fov());
+        else event.setFOV(AnimationCamera.fov(event.getCamera(), event.getFOV()));
     }
 
-
     private static void hand(RenderHandEvent event) {
-        if (CinematicController.INSTANCE.hideHand()) event.setCanceled(true);
+        if (CinematicController.INSTANCE.hideHand() || AnimationCamera.active()) event.setCanceled(true);
     }
 
     private static void disconnect(ClientPlayerNetworkEvent.LoggingOut event) {

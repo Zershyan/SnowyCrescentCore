@@ -35,6 +35,40 @@ animations.play(layer, SCCore.id("waltz_lady"), 200, 10, 1.0f, 1.0f);
 
 开发环境开启示例后用 `/scc_animation @s stretch` 验证关节，用 `/scc_animation @s stop` 停止。`animationTest` 运行离线回归；`runClient2 -PsccoreWithYsm` 启用指定的 YSM 3.0 移植版，不加该参数时默认使用原版。不支持 YSM 2.x。
 
+##### 绑定玩家移动与第三人称镜头
+
+`movement`（真实位移）和 `camera`（本人运镜）都是可选轨道，和 `joints` 共用时间轴、缓动及播放速率。没有控制轨的动作不限制移动或切换视角。不要用 `root` 的像素偏移代替真实移动。
+
+例如让玩家在 40 tick 内向前走 3 格，镜头从后方移到右侧并拉近：
+
+```json
+{
+  "format_version": 1,
+  "duration": 40,
+  "movement": {"z": [[0, 0], [40, 3, "quad_in_out"]]},
+  "camera": {
+    "x": [[0, 0], [40, -3, "quad_in_out"]],
+    "y": [[0, 1.6], [40, 2.2]],
+    "z": [[0, -4], [40, -1]],
+    "fov": [[0, 70], [40, 55]]
+  },
+  "joints": {"right_arm": {"pitch": [[0, 0], [20, -70], [40, 0]]}}
+}
+```
+
+把这份 JSON 分别放到服务端 `data/example/sccore/animations/stride.json` 和客户端 `assets/example/sccore/animations/stride.json`。也可拆开：服务端只留 `movement`，客户端只留 `joints` 和 `camera`，两端保留相同的版本、时长和循环起点。服务端数据包重载用 `/reload`，客户端资源重载用 F3+T。服务端调用：
+
+```java
+var animations = SCCoreApi.animations(player);
+var layer = ResourceLocation.parse("example:action");
+animations.play(layer, ResourceLocation.parse("example:stride"), 40);
+```
+
+- **移动**：`x/y/z` 分别向左、向上、向前，单位为方块，按动作开始时的水平朝向计算。每条位移曲线从 `[0, 0]` 开始，值为累计位移；`yaw` 为相对转角（度），不会改变路径坐标系。`"movement":{"z":[[0,0]]}` 可原地定身。播放期间锁定自主移动和转向，保留方块碰撞；碰壁后不补走被挡的距离。每 tick 位移超过 4 格、越界或进入未加载区块时中止。只有服务端可驱动实体，本地播放不会移动玩家。
+- **镜头**：只接管动作本人的主相机，随玩家当前位置和水平朝向运动。`x/y/z` 从脚底算起，方向同上，默认 `[0, 眼高, -4]`，各轴范围 ±32 格。默认看向眼高的 70% 处，可分别指定 `yaw`（相对玩家）、`pitch`（向下为正，±90°）、`roll` 和 `fov`（1–170°，省略时沿用游戏设置）。镜头遇遮挡会缩近；播放期间暂停鼠标转向和 F5 切换，不改动原视角设置。
+- **播放控制**：每类控制轨独立选取排序最后的非零权重层，不混合位移或镜头。位移循环累计每圈净变化，镜头循环回到 `loop_from`。非循环动作到达末帧后仍占用控制权，直到播放期满、同层替换、`stop(layer)` 或 `clear()`；`-1` 需主动结束。结束保留实际落点并恢复视角。遇到外部传送、换维、死亡或 CG 接管时中断移动动作。CG 和预览的镜头优先于动作镜头。
+- **Java 注册**：用 `AnimationClip.builder(duration).movement(MovementChannel.Z, 0, 0).movement(MovementChannel.Z, 40, 3).camera(CameraChannel.Z, 0, -4).build()` 构造（枚举在 `AnimationClip` 内）。服务端在游戏总线 `RegisterAnimationMovementsEvent` 注册位移，客户端在模组总线 `RegisterAnimationsEvent` 注册镜头和关节；两端均调用 `event.register(id, clip)`。开发环境开启示例后，使用权限等级 2 的命令 `/scc_animation @s stride` 可体验 60 tick 的前进、转身和运镜，可用 `/scc_animation @s stop` 提前停止。
+
 ##### 从 Player Animator 迁移动作
 
 使用 Node.js 18+ 运行 [tools/convert-pa.cjs](tools/convert-pa.cjs)，无需安装 npm 包。输入是含 `emote.moves` 的 PA 动画 JSON，不是存档、二进制动作或 Bedrock 动画。示例中的 `example` 换成自己的命名空间：

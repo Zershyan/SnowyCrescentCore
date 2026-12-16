@@ -1,20 +1,24 @@
 package io.zershyan.sccore.animation;
 
+import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.Playback;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public record AnimationLayers(Map<ResourceLocation, Playback> entries) {
     public static final int MAX_LAYERS = 16;
     public static final StreamCodec<FriendlyByteBuf, AnimationLayers> CODEC = StreamCodec.ofMember(AnimationLayers::encode, AnimationLayers::decode);
-    static final Comparator<Map.Entry<ResourceLocation, Playback>> ORDER = Comparator
+    private static final Comparator<Map.Entry<ResourceLocation, Playback>> ORDER = Comparator
             .<Map.Entry<ResourceLocation, Playback>>comparingInt(entry -> entry.getValue().priority())
             .thenComparing(Map.Entry::getKey);
     public static final AnimationLayers EMPTY = new AnimationLayers(Map.of());
@@ -35,6 +39,30 @@ public record AnimationLayers(Map<ResourceLocation, Playback> entries) {
             }
         }
         return this;
+    }
+
+    static Iterable<Map.Entry<ResourceLocation, Playback>> ordered(AnimationLayers synced, AnimationLayers local, long now) {
+        var server = synced.active(now).entries;
+        var client = local.active(now).entries;
+        if (server.isEmpty() || client.isEmpty()) return (server.isEmpty() ? client : server).entrySet();
+        var ordered = new ArrayList<>(server.entrySet());
+        for (var entry : client.entrySet()) {
+            if (!server.containsKey(entry.getKey())) ordered.add(entry);
+        }
+        ordered.sort(ORDER);
+        return ordered;
+    }
+
+    public @Nullable AnimationTimeline select(AnimationLayers local, long now, Map<ResourceLocation, AnimationClip> clips,
+                                               Predicate<AnimationClip> accepts) {
+        Playback selected = null;
+        for (var entry : ordered(this, local, now)) {
+            var playback = entry.getValue();
+            if (playback.weight() == 0) continue;
+            var clip = clips.get(playback.animation());
+            if (clip != null && accepts.test(clip)) selected = playback;
+        }
+        return selected == null ? null : new AnimationTimeline(clips.get(selected.animation()), selected);
     }
 
     private void encode(FriendlyByteBuf buffer) {

@@ -2,7 +2,11 @@ package io.zershyan.sccore.registry;
 
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.animation.AnimationLayers;
+import io.zershyan.sccore.animation.AnimationMovementHandler;
+import io.zershyan.sccore.animation.MovementFrame;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -18,23 +22,33 @@ public final class AnimationAttachments {
     public static final Supplier<AttachmentType<AnimationLayers>> LOCAL = TYPES.register("local_animation_layers",
             () -> AttachmentType.builder(() -> AnimationLayers.EMPTY).build());
 
+    public static final Supplier<AttachmentType<MovementFrame>> MOVEMENT = TYPES.register("animation_movement",
+            () -> AttachmentType.builder(() -> new MovementFrame(Vec3.ZERO, 0, 0, false))
+                    .sync((holder, recipient) -> holder == recipient, MovementFrame.CODEC).build());
+
     public static void doRegister(IEventBus modBus, IEventBus gameBus) {
         TYPES.register(modBus);
-        gameBus.addListener(AnimationAttachments::expire);
+        AnimationMovementHandler.doRegister(gameBus);
+        gameBus.addListener(AnimationAttachments::tick);
     }
 
     public static AttachmentType<AnimationLayers> writable(Player player) {
         return player.level().isClientSide() ? LOCAL.get() : SYNCED.get();
     }
 
-    private static void expire(PlayerTickEvent.Post event) {
-        Player player = event.getEntity();
+    public static void replace(Player player, AnimationLayers layers) {
         var type = writable(player);
-        if (!player.hasData(type)) return;
-        var layers = player.getData(type);
+        if (layers.entries().isEmpty()) player.removeData(type);
+        else player.setData(type, layers);
+        if (player instanceof ServerPlayer server) AnimationMovementHandler.changed(server, layers);
+    }
+
+    private static void tick(PlayerTickEvent.Post event) {
+        Player player = event.getEntity();
+        if (player instanceof ServerPlayer server && player.hasData(MOVEMENT)) AnimationMovementHandler.advance(server);
+        var layers = player.getExistingDataOrNull(writable(player));
+        if (layers == null) return;
         var active = layers.active(player.level().getGameTime());
-        if (active == layers) return;
-        if (active.entries().isEmpty()) player.removeData(type);
-        else player.setData(type, active);
+        if (active != layers) replace(player, active);
     }
 }

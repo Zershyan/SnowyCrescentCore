@@ -22,9 +22,10 @@ public final class AnimationChecks {
     public static void main(String[] args) throws IOException {
         formats();
         layers();
+        AnimationTrackChecks.run();
         VanillaChecks.run();
         YsmChecks.run();
-        System.out.println("动画格式、资源、时间轴、网络、原版模型和 YSM 骨骼验证通过");
+        System.out.println("动画格式、资源、时间轴、位移、镜头、网络、原版模型和 YSM 骨骼验证通过");
     }
 
     public static void check(boolean condition, String message) {

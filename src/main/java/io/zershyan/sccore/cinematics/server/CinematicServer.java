@@ -251,7 +251,7 @@ public final class CinematicServer implements CinematicApi {
         var session = instance.npcReservations.get(mob.getUUID());
         return session != null && session.playing() && session.level == level && session.actors.freezes(mob);
     }
-    static void internalTeleport(ServerPlayer player, Runnable operation) {
+    public static void internalTeleport(ServerPlayer player, Runnable operation) {
         var instance = SERVERS.get(player.server);
         if (instance == null) {
             operation.run();

@@ -1,26 +1,32 @@
-package io.zershyan.sccore.animation.client;
+package io.zershyan.sccore.animation;
 
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.AnimationJson;
-import io.zershyan.sccore.api.animation.RegisterAnimationsEvent;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
-import net.neoforged.fml.ModLoader;
 
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
-final class AnimationLibrary extends SimplePreparableReloadListener<Map<ResourceLocation, AnimationClip>> {
+public final class AnimationLibrary extends SimplePreparableReloadListener<Map<ResourceLocation, AnimationClip>> {
     private static final FileToIdConverter FILES = FileToIdConverter.json("sccore/animations");
-    private static Map<ResourceLocation, AnimationClip> clips = Map.of();
+    private final BiConsumer<ResourceManager, Map<ResourceLocation, AnimationClip>> publish;
 
-    static Map<ResourceLocation, AnimationClip> clips() {
-        return clips;
+    public AnimationLibrary(BiConsumer<ResourceManager, Map<ResourceLocation, AnimationClip>> publish) {
+        this.publish = publish;
+    }
+
+    public static Map<ResourceLocation, AnimationClip> merge(Map<ResourceLocation, AnimationClip> registered,
+                                                              Map<ResourceLocation, AnimationClip> resources) {
+        var merged = new HashMap<>(registered);
+        merged.putAll(resources);
+        return Map.copyOf(merged);
     }
 
     @Override
@@ -38,10 +44,6 @@ final class AnimationLibrary extends SimplePreparableReloadListener<Map<Resource
 
     @Override
     protected void apply(Map<ResourceLocation, AnimationClip> resources, ResourceManager manager, ProfilerFiller profiler) {
-        var event = new RegisterAnimationsEvent();
-        ModLoader.postEvent(event);
-        var merged = new HashMap<>(event.entries());
-        merged.putAll(resources);
-        clips = Map.copyOf(merged);
+        publish.accept(manager, resources);
     }
 }

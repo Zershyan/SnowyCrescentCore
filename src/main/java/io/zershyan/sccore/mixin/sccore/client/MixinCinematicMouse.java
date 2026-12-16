@@ -1,5 +1,7 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
+import io.zershyan.sccore.animation.client.AnimationCamera;
+import io.zershyan.sccore.animation.client.AnimationClient;
 import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.util.SmoothDouble;
@@ -22,7 +24,7 @@ public abstract class MixinCinematicMouse {
 
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void sccore$lockTurn(double elapsed, CallbackInfo ci) {
-        if (!CinematicClientHandler.locked()) return;
+        if (!CinematicClientHandler.locked() && !AnimationClient.controlsMovement() && !AnimationCamera.active()) return;
         smoothTurnX.reset();
         smoothTurnY.reset();
         ci.cancel();

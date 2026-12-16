@@ -78,14 +78,14 @@ final class CinematicMotion {
     static void blend(AbstractClientPlayer player, float partial, AnimationPose pose) {
         var puppet = PUPPETS.get(player);
         if (puppet != null) {
-            var clip = AnimationLibrary.clips().get(puppet.clip().animation());
+            var clip = AnimationClient.clips().get(puppet.clip().animation());
             if (clip != null) pose.blend(clip, puppet.time().applyAsDouble(partial), 1);
             return;
         }
         var active = ACTORS.get(player.getUUID());
         if (active == null || active.level != player.level() || active.cue.entityId() != player.getId()) return;
         Cue cue = active.cue;
-        var clip = AnimationLibrary.clips().get(cue.animation());
+        var clip = AnimationClient.clips().get(cue.animation());
         double time = active.clock.elapsed(partial);
         if (clip != null && time <= cue.duration()) pose.blend(clip, time, 1);
     }

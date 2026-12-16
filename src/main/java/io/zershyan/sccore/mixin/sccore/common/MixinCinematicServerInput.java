@@ -1,6 +1,8 @@
 package io.zershyan.sccore.mixin.sccore.common;
 
+import io.zershyan.sccore.animation.AnimationMovementHandler;
 import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.registry.AnimationAttachments;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -22,7 +24,17 @@ public abstract class MixinCinematicServerInput {
     public ServerPlayer player;
 
     @Shadow
+    private boolean clientIsFloating;
+
+    @Shadow
     public abstract void ackBlockChangesUpTo(int sequence);
+
+    @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
+    private void sccore$animationMovement(CallbackInfo ci) {
+        if (!player.server.isSameThread() || !player.hasData(AnimationAttachments.MOVEMENT)) return;
+        clientIsFloating = false;
+        ci.cancel();
+    }
 
     @Inject(method = {"handleMovePlayer", "handleMoveVehicle", "handlePlayerInput", "handlePlayerCommand", "handleInteract",
             "handleAnimate", "handlePickItem", "handleSetCarriedItem", "handleContainerClick", "handleSetCreativeModeSlot",
@@ -50,6 +62,7 @@ public abstract class MixinCinematicServerInput {
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
+        AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);
     }
 
