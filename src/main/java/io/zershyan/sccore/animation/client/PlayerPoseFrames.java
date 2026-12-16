@@ -2,8 +2,8 @@ package io.zershyan.sccore.animation.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
+import io.zershyan.sccore.api.animation.client.PlayerPoseApi.BoneSink;
 import io.zershyan.sccore.api.animation.client.RenderPlayerPoseEvent;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -12,7 +12,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4fc;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -20,10 +19,6 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 public final class PlayerPoseFrames {
-    @FunctionalInterface
-    public interface BoneSink {
-        void add(@Nullable String name, @Nullable Joint joint, Matrix4fc matrix);
-    }
 
     private static @Nullable PlayerPoseFrames current;
     private final Map<Player, PlayerPose> poses = new IdentityHashMap<>();

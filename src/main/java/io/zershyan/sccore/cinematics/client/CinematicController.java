@@ -17,8 +17,8 @@ import io.zershyan.sccore.cinematics.CinematicSampler.View;
 import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
 import io.zershyan.sccore.cinematics.CinematicVisuals;
 import io.zershyan.sccore.cinematics.CinematicValidation;
-import io.zershyan.sccore.cinematics.network.CinematicPackets;
-import io.zershyan.sccore.cinematics.network.CinematicPackets.*;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.*;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -44,8 +44,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
-final class CinematicController {
-    static final CinematicController INSTANCE = new CinematicController();
+public final class CinematicController {
+    public static final CinematicController INSTANCE = new CinematicController();
     private static final int MISSING_GRACE = 12;
     private @Nullable Playback current;
     private @Nullable CinematicLocalPreview preview;
@@ -55,7 +55,7 @@ final class CinematicController {
     private CinematicController() {
     }
 
-    void receive(ToClient packet) {
+    public void receive(ToClient packet) {
         switch (packet.message()) {
             case Prepare prepare -> prepare(packet, prepare);
             case Clock clock -> {
@@ -149,7 +149,7 @@ final class CinematicController {
         }
     }
 
-    void advance() {
+    public void advance() {
         tick++;
         Minecraft mc = Minecraft.getInstance();
         var local = preview;
@@ -209,7 +209,7 @@ final class CinematicController {
         }
     }
 
-    void advanceActor() {
+    public void advanceActor() {
         Playback playback = current;
         if (playback == null || !playback.started) return;
         Movement movement = playback.move;
@@ -230,23 +230,23 @@ final class CinematicController {
         player.setOnGround(update.onGround());
     }
 
-    void skip() {
+    public void skip() {
         Playback playback = current;
         if (playback != null && playback.started && playback.presentation != null && playback.skipMode != SkipMode.DISABLED) {
             reply(playback.id, Reply.SKIP);
         }
     }
-    boolean locked() {
+    public boolean locked() {
         var playback = current;
         return preview != null || playback != null && playback.started;
     }
 
-    boolean controlsCamera() {
+    public boolean controlsCamera() {
         var playback = current;
         return preview != null || playback != null && playback.started && playback.presentation != null;
     }
 
-    boolean hideHud() {
+    public boolean hideHud() {
         var local = preview;
         if (local != null) return local.presentation.hideHud();
         var playback = current;
@@ -254,7 +254,7 @@ final class CinematicController {
         return presentation != null && playback.started && presentation.hideHud();
     }
 
-    boolean hideHand() {
+    public boolean hideHand() {
         var local = preview;
         if (local != null) return local.presentation.hideHand();
         var playback = current;
@@ -262,7 +262,7 @@ final class CinematicController {
         return presentation != null && playback.started && presentation.hideHand();
     }
 
-    @Nullable View view(Camera camera, float partial) {
+    public @Nullable View view(Camera camera, float partial) {
         var local = preview;
         if (local != null && camera.getEntity() == local.player) {
             var view = local.view(partial);
@@ -283,7 +283,7 @@ final class CinematicController {
         return CinematicVisuals.shake(presentation.visuals(), sample, elapsed);
     }
 
-    void clear() {
+    public void clear() {
         stopPreview();
         Playback playback = current;
         current = null;
@@ -309,7 +309,7 @@ final class CinematicController {
         return playback == null || !playback.started ? null : playback.votes;
     }
 
-    void noteVisual(String category) {
+    public void noteVisual(String category) {
         var local = preview;
         if (local != null) {
             if (local.reportedVisuals.add(category)) SCCore.LOGGER.debug("私有预览 {} 已绘制{}", local.id, category);
@@ -326,7 +326,7 @@ final class CinematicController {
         return playback == null ? 0 : Math.clamp(playback.clock.elapsed(partial), 0, playback.duration);
     }
 
-    @Nullable CinematicVisualTrack.EnvironmentKey environment(ClientLevel level, float partial) {
+    public @Nullable CinematicVisualTrack.EnvironmentKey environment(ClientLevel level, float partial) {
         var local = preview;
         var playback = current;
         if (local != null ? local.level != level : playback == null || playback.level != level) return null;
@@ -334,7 +334,7 @@ final class CinematicController {
         return visuals == null ? null : CinematicVisuals.environment(visuals, visualTime(partial));
     }
 
-    void renderVirtual(RenderLevelStageEvent event) {
+    public void renderVirtual(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         var local = preview;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
@@ -347,13 +347,13 @@ final class CinematicController {
         playback.virtualActors.render(playback.id, event, playback.level, playback.player, visualTime(partial), partial);
     }
 
-    void hideVirtualName(RenderNameTagEvent event) {
+    public void hideVirtualName(RenderNameTagEvent event) {
         var local = preview;
         var playback = current;
         if (local != null && local.actors.owns(event.getEntity()) || playback != null && playback.virtualActors.owns(event.getEntity())) event.setCanRender(TriState.FALSE);
     }
 
-    void resetConnection() {
+    public void resetConnection() {
         clear();
         rejected = null;
         tick = 0;

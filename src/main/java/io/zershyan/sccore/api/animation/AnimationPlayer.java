@@ -1,7 +1,7 @@
 package io.zershyan.sccore.api.animation;
 
-import io.zershyan.sccore.animation.AnimationLayers;
-import io.zershyan.sccore.registry.AnimationAttachments;
+import io.zershyan.sccore.registry.SCCAttachments;
+import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 
@@ -22,27 +22,28 @@ public record AnimationPlayer(Player player) {
     public void play(ResourceLocation layer, ResourceLocation animation, int lifetime, int priority, float speed, float weight) {
         var next = new HashMap<>(layers());
         next.put(Objects.requireNonNull(layer), new Playback(animation, player.level().getGameTime(), priority, lifetime, speed, weight));
-        AnimationAttachments.replace(player, new AnimationLayers(next));
+        SCCAttachments.replace(player, new AnimationLayers(next));
     }
 
+    /** 移除当前端侧的指定动画层；不存在时返回 false。 */
     public boolean stop(ResourceLocation layer) {
         var next = new HashMap<>(layers());
         if (next.remove(layer) == null) return false;
-        AnimationAttachments.replace(player, new AnimationLayers(next));
+        SCCAttachments.replace(player, new AnimationLayers(next));
         return true;
     }
 
     public void clear() {
-        AnimationAttachments.replace(player, AnimationLayers.EMPTY);
+        SCCAttachments.replace(player, AnimationLayers.EMPTY);
     }
 
     public Map<ResourceLocation, Playback> layers() {
-        return player.getExistingData(AnimationAttachments.writable(player)).orElse(AnimationLayers.EMPTY)
+        return player.getExistingData(SCCAttachments.writable(player)).orElse(AnimationLayers.EMPTY)
                 .active(player.level().getGameTime()).entries();
     }
 
     public Map<ResourceLocation, Playback> syncedLayers() {
-        return player.getExistingData(AnimationAttachments.SYNCED).orElse(AnimationLayers.EMPTY)
+        return player.getExistingData(SCCAttachments.SYNCED).orElse(AnimationLayers.EMPTY)
                 .active(player.level().getGameTime()).entries();
     }
 }

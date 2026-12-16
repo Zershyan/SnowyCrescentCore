@@ -1,8 +1,8 @@
 package io.zershyan.sccore.registry;
 
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets;
-import io.zershyan.sccore.cinematics.network.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import io.zershyan.sccore.compat.SCCCompatFactory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -21,7 +21,7 @@ public class SCCPackets {
             .map(Object::toString)
             .orElse("unknown");
 
-    public static void payloadRegister(RegisterPayloadHandlersEvent event) {
+    private static void payloadRegister(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
         CinematicPackets.doRegister(registrar);
         CinematicEditorPackets.doRegister(registrar);

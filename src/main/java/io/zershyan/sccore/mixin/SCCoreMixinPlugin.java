@@ -44,7 +44,7 @@ public class SCCoreMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         // 类名不属于本 mixin 包时一律不加载，避免包名解析落到约定之外
-        if (!mixinClassName.startsWith(mixinPackage + ".")) return false;
+        if (!mixinClassName.startsWith(mixinPackage + ".") || mixinClassName.contains(".example.mixin.")) return false;
         String[] segments = mixinClassName.substring(mixinPackage.length() + 1).split("\\.");
         // 逐段检查分类包名，最后一段是类名本身，不参与判定
         for (int i = 0; i < segments.length - 1; i++) {

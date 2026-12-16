@@ -5,9 +5,9 @@ import com.elfmcys.ysm.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.ysm.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.zershyan.sccore.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.api.animation.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
+import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
 import net.minecraft.client.player.AbstractClientPlayer;
 import org.joml.Matrix4f;
 import org.joml.Vector3fc;
@@ -51,7 +51,7 @@ public final class YsmPose {
         var firstPerson = YsmFirstPerson.onDrawn(data);
         if (ctx.irisShadow() || ctx.inventory() || ctx.paperDoll() || ctx.offScreen()) return;
         if (firstPerson == null && (!ctx.level() || ctx.firstPersonMod())) return;
-        PlayerPoseFrames.capture(player, stack, light, PlayerPose.Backend.YSM, sink -> {
+        PlayerPoseApi.capture(player, stack, light, PlayerPose.Backend.YSM, sink -> {
             var state = data.modelState;
             if (!state.isValid()) return;
             var model = state.getModel();

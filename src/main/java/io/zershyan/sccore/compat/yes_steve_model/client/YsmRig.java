@@ -4,13 +4,11 @@ import com.elfmcys.ysm.capability.PlayerAnimatableCapability;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoModel;
 import com.mojang.blaze3d.systems.RenderSystem;
-import io.zershyan.sccore.animation.client.AnimationClient;
+import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.JointPose;
-import net.minecraft.client.Minecraft;
+import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
@@ -29,9 +27,7 @@ public final class YsmRig {
     private static final Map<AnimatedGeoModel, Frame> MODELS = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<Joint, AnimatedGeoBone> bones = new EnumMap<>(Joint.class);
 
-    public static void doRegister(IEventBus gameBus) {
-        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> MODELS.clear());
-    }
+    public static void clear() { MODELS.clear(); }
 
     YsmRig(Iterable<AnimatedGeoBone> modelBones) {
         AnimatedGeoBone root = null;
@@ -76,7 +72,7 @@ public final class YsmRig {
         if (model == null) return;
         YsmFirstPerson.prepared(owner, model);
         var pose = RenderSystem.isOnRenderThread() && owner.getEntity() instanceof AbstractClientPlayer player
-                ? AnimationClient.sample(player, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true)) : null;
+                ? PlayerPoseApi.sample(player, SCCoreApi.clientGetPartialTick()).orElse(null) : null;
         if (pose == null) {
             MODELS.remove(model);
             return;

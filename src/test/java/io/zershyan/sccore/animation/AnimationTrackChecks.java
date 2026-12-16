@@ -1,5 +1,7 @@
 package io.zershyan.sccore.animation;
 
+import io.zershyan.sccore.registry.attachment.AnimationLayers;
+import io.zershyan.sccore.registry.attachment.MovementFrame;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.animation.client.AnimationCamera;
 import io.zershyan.sccore.api.animation.AnimationClip;
@@ -10,6 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 import static io.zershyan.sccore.animation.AnimationChecks.check;
@@ -23,6 +26,7 @@ final class AnimationTrackChecks {
 
     static void run() throws IOException {
         formats();
+        documentExtensions();
         movement();
         camera();
         control();
@@ -58,6 +62,34 @@ final class AnimationTrackChecks {
             throw new AssertionError("移动和镜头必须共享关键帧上限");
         } catch (IllegalArgumentException expected) {
             check(expected.getMessage().contains("关键帧"), "应拒绝总数超限");
+        }
+    }
+
+    private static void documentExtensions() throws IOException {
+        String json = """
+                {"format_version":1,"duration":10,"author":"示例",
+                 "extensions":{"test:a":{"gain":2},"other:unknown":{"extensions":[true]}},
+                 "camera":{"fov":[[0,70],{"tick":10,"value":50,"interpolation_hint":"next",
+                                        "extensions":{"test:key":{"note":"末帧"}}}]}}
+                """;
+        var document = AnimationJson.readDocument(json);
+        check(document.clip().camera().get(CameraChannel.FOV).size() == 2, "支持混合元组和对象关键帧");
+        var root = document.json();
+        var gain = io.zershyan.sccore.api.json.JsonExtensions.read(root, A,
+                com.mojang.serialization.Codec.INT.fieldOf("gain").codec()).getOrThrow();
+        check(gain.orElseThrow() == 2, "下游可用自己的 Codec 读取已知扩展");
+        root.remove("extensions");
+        var restored = AnimationJson.readDocument(AnimationJson.writeDocument(document));
+        check(restored.json().equals(document.json()) && restored.json().has("extensions"), "未知扩展及关键帧字段应无损往返");
+        for (String invalid : List.of(json.replace("test:a", "unqualified"),
+                json.replace("\"gain\":2", "\"gain\":2,\"gain\":3"),
+                json.replace("\"tick\":10", "\"tick\":99"))) {
+            try {
+                AnimationJson.readDocument(invalid);
+                throw new AssertionError("接受了非法扩展文档");
+            } catch (IOException expected) {
+                check(expected.getMessage() != null, "非法扩展文档应提供错误原因");
+            }
         }
     }
 

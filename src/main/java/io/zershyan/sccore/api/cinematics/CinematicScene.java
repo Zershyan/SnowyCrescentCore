@@ -12,8 +12,7 @@ import java.util.Objects;
 
 /** 不含世界对象的过场定义。时间使用游戏 tick，轨道与关键帧保留编排顺序。 */
 public record CinematicScene(int formatVersion, int durationTicks, Options options, List<Track> tracks) {
-    public static final int LEGACY_FORMAT_VERSION = 1;
-    public static final int FORMAT_VERSION = 2;
+    public static final int FORMAT_VERSION = 1;
 
     public CinematicScene {
         Objects.requireNonNull(options);
@@ -21,12 +20,7 @@ public record CinematicScene(int formatVersion, int durationTicks, Options optio
     }
 
     public CinematicScene(int durationTicks, Options options, List<Track> tracks) {
-        this(requiresV2(options, tracks) ? FORMAT_VERSION : LEGACY_FORMAT_VERSION, durationTicks, options, tracks);
-    }
-
-    public static boolean requiresV2(Options options, List<Track> tracks) {
-        return options.skipMode() != SkipMode.DISABLED || tracks.stream().anyMatch(track ->
-                !(track instanceof CameraTrack || track instanceof PoseTrack || track instanceof AnimationTrack));
+        this(FORMAT_VERSION, durationTicks, options, tracks);
     }
 
     public static Builder builder(int durationTicks) {

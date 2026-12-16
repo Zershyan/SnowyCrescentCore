@@ -28,9 +28,8 @@ public final class CinematicValidation {
 
     public static DataResult<CinematicScene> validate(CinematicScene scene) {
         int duration = scene.durationTicks();
-        if (scene.formatVersion() < CinematicScene.LEGACY_FORMAT_VERSION || scene.formatVersion() > CinematicScene.FORMAT_VERSION
-                || scene.formatVersion() == CinematicScene.LEGACY_FORMAT_VERSION && CinematicScene.requiresV2(scene.options(), scene.tracks())) {
-            return invalid("过场格式版本与场景内容不匹配");
+        if (scene.formatVersion() != CinematicScene.FORMAT_VERSION) {
+            return invalid("不支持的过场格式版本: " + scene.formatVersion());
         }
         if (duration < 1 || duration > MAX_DURATION) return invalid("duration_ticks 必须在 1 到 " + MAX_DURATION + " 之间");
         if (scene.tracks().size() > MAX_TRACKS) return invalid("轨道过多");

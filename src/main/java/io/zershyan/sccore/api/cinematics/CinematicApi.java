@@ -12,12 +12,16 @@ import java.util.UUID;
 
 /** 服务端过场入口；仅在所属服务器的游戏线程调用。 */
 public interface CinematicApi {
+    /** 校验观众、演员与舞台后准备播放；未受理时返回可判别的失败原因。 */
     PlayResult play(PlayRequest request);
 
+    /** 结束指定会话并释放其控制状态；会话不存在时返回 false。 */
     boolean stop(UUID sessionId);
 
+    /** 查询当前会话；会话已结束或不存在时返回空。 */
     Optional<Status> status(UUID sessionId);
 
+    /** 查询包含播放进度、速率与暂停状态的快照。 */
     default Optional<PlaybackStatus> playbackStatus(UUID sessionId) {
         return Optional.empty();
     }

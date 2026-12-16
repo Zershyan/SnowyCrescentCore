@@ -4,14 +4,21 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
+import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicScene;
 import io.zershyan.sccore.api.cinematics.CinematicScene.*;
+import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+
 
 public final class CinematicCodecs {
     public static final int MAX_JSON_BYTES = 256 * 1024;
@@ -107,37 +114,43 @@ public final class CinematicCodecs {
             SPACE.optionalFieldOf("space", Space.SCENE).forGetter(NpcTrack::space),
             Codec.BOOL.optionalFieldOf("freeze_ai", true).forGetter(NpcTrack::freezeAi),
             NPC_KEY.listOf(1, CinematicValidation.MAX_KEYS).fieldOf("keys").forGetter(NpcTrack::keys),
-            NPC_ACTION.listOf(0, CinematicValidation.MAX_KEYS).optionalFieldOf("actions", java.util.List.of()).forGetter(NpcTrack::actions)
+            NPC_ACTION.listOf(0, CinematicValidation.MAX_KEYS).optionalFieldOf("actions", List.of()).forGetter(NpcTrack::actions)
     ).apply(instance, NpcTrack::new));
     public static final MapCodec<VirtualTrack> VIRTUAL = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ROLE.fieldOf("role").forGetter(VirtualTrack::role),
             StringRepresentable.fromEnum(VirtualModel::values).fieldOf("model").forGetter(VirtualTrack::model),
             SPACE.optionalFieldOf("space", Space.SCENE).forGetter(VirtualTrack::space),
             POSE_KEY.listOf(1, CinematicValidation.MAX_KEYS).fieldOf("keys").forGetter(VirtualTrack::keys),
-            CLIP.listOf(0, CinematicValidation.MAX_KEYS).optionalFieldOf("clips", java.util.List.of()).forGetter(VirtualTrack::clips)
+            CLIP.listOf(0, CinematicValidation.MAX_KEYS).optionalFieldOf("clips", List.of()).forGetter(VirtualTrack::clips)
     ).apply(instance, VirtualTrack::new));
-    private static final Codec<Track> TRACK = Codec.STRING.partialDispatch("type", track -> DataResult.success(switch (track) {
-        case CameraTrack ignored -> "sccore:camera";
-        case PoseTrack ignored -> "sccore:player_pose";
-        case AnimationTrack ignored -> "sccore:player_animation";
-        case EventTrack ignored -> "sccore:events";
-        case NpcTrack ignored -> "sccore:npc";
-        case VirtualTrack ignored -> "sccore:virtual_actor";
-        case CinematicVisualTrack ignored -> "sccore:presentation";
-    }), type -> switch (type) {
-        case "sccore:camera" -> DataResult.success(CAMERA);
-        case "sccore:player_pose" -> DataResult.success(POSE);
-        case "sccore:player_animation" -> DataResult.success(ANIMATION);
-        case "sccore:events" -> DataResult.success(EVENTS);
-        case "sccore:npc" -> DataResult.success(NPC);
-        case "sccore:virtual_actor" -> DataResult.success(VIRTUAL);
-        case "sccore:presentation" -> DataResult.success(CinematicVisualCodecs.TRACK);
-        default -> DataResult.error(() -> "未知的过场轨道类型: " + type);
+    private record TrackType<T extends Track>(ResourceLocation id, Class<T> implementation, MapCodec<T> codec) {
+        TrackType(String path, Class<T> implementation, MapCodec<T> codec) {
+            this(SCCore.id(path), implementation, codec);
+        }
+    }
+
+    private static final List<TrackType<?>> TRACK_TYPES = List.of(
+            new TrackType<>("camera", CameraTrack.class, CAMERA),
+            new TrackType<>("player_pose", PoseTrack.class, POSE),
+            new TrackType<>("player_animation", AnimationTrack.class, ANIMATION),
+            new TrackType<>("events", EventTrack.class, EVENTS),
+            new TrackType<>("npc", NpcTrack.class, NPC),
+            new TrackType<>("virtual_actor", VirtualTrack.class, VIRTUAL),
+            new TrackType<>("presentation", CinematicVisualTrack.class, CinematicVisualCodecs.TRACK));
+    private static final Map<ResourceLocation, TrackType<?>> TRACK_BY_ID = TRACK_TYPES.stream()
+            .collect(Collectors.toUnmodifiableMap(TrackType::id, Function.identity()));
+    private static final Map<Class<?>, ResourceLocation> TRACK_IDS = TRACK_TYPES.stream()
+            .collect(Collectors.toUnmodifiableMap(TrackType::implementation, TrackType::id));
+    private static final Codec<Track> TRACK = ResourceLocation.CODEC.partialDispatch("type", track -> {
+        var id = TRACK_IDS.get(track.getClass());
+        return id == null ? DataResult.error(() -> "未注册的过场轨道: " + track.getClass().getName()) : DataResult.success(id);
+    }, id -> {
+        var type = TRACK_BY_ID.get(id);
+        return type == null ? DataResult.error(() -> "未知的过场轨道类型: " + id) : DataResult.success(type.codec());
     });
 
     public static final Codec<CinematicScene> SCENE = RecordCodecBuilder.<CinematicScene>create(instance -> instance.group(
-            Codec.intRange(CinematicScene.LEGACY_FORMAT_VERSION, CinematicScene.FORMAT_VERSION)
-                    .fieldOf("format_version").forGetter(CinematicScene::formatVersion),
+            Codec.INT.fieldOf("format_version").forGetter(CinematicScene::formatVersion),
             Codec.INT.fieldOf("duration_ticks").forGetter(CinematicScene::durationTicks),
             OPTIONS.optionalFieldOf("options", Options.DEFAULT).forGetter(CinematicScene::options),
             TRACK.listOf(1, CinematicValidation.MAX_TRACKS).fieldOf("tracks").forGetter(CinematicScene::tracks)

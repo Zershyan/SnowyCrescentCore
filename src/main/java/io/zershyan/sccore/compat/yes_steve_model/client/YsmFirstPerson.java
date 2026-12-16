@@ -32,7 +32,13 @@ public final class YsmFirstPerson {
         this.drawHands = drawHands;
     }
 
-    public static @Nullable YsmFirstPerson forPlayer(LocalPlayer player, boolean drawHands) {
+    public static @Nullable Boolean drawIfPresent(LocalPlayer player, boolean drawHands, float partial,
+                                                   PoseStack stack, MultiBufferSource buffers, int light) {
+        var frame = forPlayer(player, drawHands);
+        return frame == null ? null : frame.draw(player, partial, stack, buffers, light);
+    }
+
+    private static @Nullable YsmFirstPerson forPlayer(LocalPlayer player, boolean drawHands) {
         if (!YesSteveModel.isAvailable() || ClientConfig.DISABLE_SELF_MODEL.get()) return null;
         var owner = YsmClientAttachments.playerAnimatable(player).orElse(null);
         // 模型可能仍由 YSM 工作线程持有，等待与取帧均交给其渲染器。

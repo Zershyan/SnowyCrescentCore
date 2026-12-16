@@ -3,7 +3,7 @@ package io.zershyan.sccore.animation.client.vanilla;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.animation.AnimationPose;
 import io.zershyan.sccore.animation.client.PlayerPoseFrames;
-import io.zershyan.sccore.animation.client.PlayerPoseFrames.BoneSink;
+import io.zershyan.sccore.api.animation.client.PlayerPoseApi.BoneSink;
 import io.zershyan.sccore.animation.client.vanilla.VanillaRig.Limb;
 import io.zershyan.sccore.api.animation.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.JointPose;

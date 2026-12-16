@@ -6,7 +6,8 @@ import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.AnimationPlayer;
 import io.zershyan.sccore.api.animation.RegisterAnimationMovementsEvent;
-import io.zershyan.sccore.registry.AnimationAttachments;
+import io.zershyan.sccore.handler.common.AnimationMovementHandler;
+import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,10 +16,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.util.FakePlayer;
-import net.neoforged.neoforge.event.RegisterGameTestsEvent;
-import net.neoforged.neoforge.gametest.GameTestHooks;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.UUID;
@@ -33,16 +31,12 @@ public final class AnimationGameTests {
     private static final ResourceLocation RISE = SCCore.id("gametest/rise");
     private static final ResourceLocation LAND = SCCore.id("gametest/land");
 
-    public static void doRegister(IEventBus modBus, IEventBus gameBus) {
-        if (!GameTestHooks.isGametestServer()) return;
-        modBus.addListener((RegisterGameTestsEvent event) -> event.register(AnimationGameTests.class));
-        gameBus.addListener((RegisterAnimationMovementsEvent event) -> {
-            event.register(FALL, AnimationClip.builder(8).movement(Y, 0, 0).movement(Y, 8, -8).build());
-            event.register(RISE, AnimationClip.builder(4).movement(Y, 0, 0).movement(Y, 4, 4).build());
-            event.register(LAND, AnimationClip.builder(8)
-                    .movement(Y, 0, 0).movement(Y, 4, -4)
-                    .movement(Z, 0, 0).movement(Z, 8, 0.125f).build());
-        });
+    public static void registerMovements(RegisterAnimationMovementsEvent event) {
+        event.register(FALL, AnimationClip.builder(8).movement(Y, 0, 0).movement(Y, 8, -8).build());
+        event.register(RISE, AnimationClip.builder(4).movement(Y, 0, 0).movement(Y, 4, 4).build());
+        event.register(LAND, AnimationClip.builder(8)
+                .movement(Y, 0, 0).movement(Y, 4, -4)
+                .movement(Z, 0, 0).movement(Z, 8, 0.125f).build());
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
@@ -56,14 +50,14 @@ public final class AnimationGameTests {
         test.startSequence().thenExecuteAfter(3, () -> {
             double drop = player.start.y - player.getY();
             test.assertTrue(drop > 0 && drop < 6 && Math.abs(player.fallDistance - 2 - drop) < 1e-5, "下降未按实际距离累计");
-            test.assertTrue(animations.stop(FALL) && !player.hasData(AnimationAttachments.MOVEMENT), "中断未释放移动");
+            test.assertTrue(animations.stop(FALL) && !player.hasData(SCCAttachments.MOVEMENT), "中断未释放移动");
             test.assertTrue(Math.abs(player.fallDistance - 2 - drop) < 1e-5, "中断清掉了空中坠距");
             animations.play(FALL, FALL, 8);
         }).thenExecuteAfter(6, () -> {
             test.assertTrue(player.onGround() && player.getY() == player.groundY, "恰好到地时没有检测到支撑：" + player.position());
             test.assertTrue(player.fallDistance == 0 && player.hits == 1 && player.damage == 5,
                     "八格坠距应只结算一次并造成五点伤害，实际：" + player.hits + " 次，" + player.damage + " 点");
-            test.assertTrue(animations.layers().isEmpty() && !player.hasData(AnimationAttachments.MOVEMENT), "伤害回调停止后控制被旧帧重建");
+            test.assertTrue(animations.layers().isEmpty() && !player.hasData(SCCAttachments.MOVEMENT), "伤害回调停止后控制被旧帧重建");
             player.fallDistance = 2;
             animations.play(RISE, RISE, 4);
         }).thenExecuteAfter(2, () -> {
@@ -87,7 +81,7 @@ public final class AnimationGameTests {
             if (age < 4) return;
             test.assertTrue(player.hits == 1 && player.onGround() && animations.layers().containsKey(pose), "落地未切换纯姿态层");
             test.assertTrue(animations.layers().get(LAND) == movement, "原移动轨被中断");
-            var frame = player.getExistingDataOrNull(AnimationAttachments.MOVEMENT);
+            var frame = player.getExistingDataOrNull(SCCAttachments.MOVEMENT);
             test.assertTrue(frame != null && frame.onGround() && frame.position().equals(player.position()), "落地后的移动帧未同步");
             if (age == 8) {
                 animations.clear();

@@ -1,11 +1,10 @@
 package io.zershyan.sccore.cinematics.server;
 
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.cinematics.CinematicCodecs;
-import io.zershyan.sccore.cinematics.CinematicJson;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.*;
-import io.zershyan.sccore.cinematics.network.CinematicEditorTransfer;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.*;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorTransfer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -37,7 +36,7 @@ public final class CinematicEditorServer {
         publisher = new CinematicEditorPublisher(server, cinematics.catalog(), cinematics::editorPlayable, server::reloadResources);
     }
 
-    static int open(CommandSourceStack source, ServerPlayer player) {
+    public static int open(CommandSourceStack source, ServerPlayer player) {
         var cinematics = CinematicServer.get(source.getServer());
         if (cinematics == null || !canEdit(player) || !CinematicEditorPackets.available(player)) {
             source.sendFailure(Component.translatable("cinematic.sccore.editor.result.denied"));
@@ -122,12 +121,18 @@ public final class CinematicEditorServer {
 
     private void read(Lease lease, int number, ResourceLocation id) {
         var catalog = cinematics.catalog();
-        var scene = catalog.find(id);
-        if (scene == null) {
-            send(lease, number, new Result(Code.NOT_FOUND, id.toString()));
+        byte[] bytes;
+        try {
+            var document = catalog.document(id);
+            if (document == null) {
+                send(lease, number, new Result(Code.NOT_FOUND, id.toString()));
+                return;
+            }
+            bytes = CinematicSceneJson.write(document);
+        } catch (IllegalArgumentException exception) {
+            send(lease, number, new Result(Code.TOO_LARGE, id.toString()));
             return;
         }
-        byte[] bytes = CinematicJson.write(CinematicCodecs.SCENE, scene);
         if (!CinematicEditorTransfer.validLength(bytes.length)) {
             send(lease, number, new Result(Code.TOO_LARGE, id.toString()));
             return;

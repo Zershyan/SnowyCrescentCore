@@ -15,15 +15,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
-import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-final class CinematicEffects {
+public final class CinematicEffects {
     private static final int MAX_ACTIVE_PARTICLES = 256;
     private static final int MAX_ACTIVE_SOUNDS = 32;
     private final UUID session;
@@ -44,12 +41,8 @@ final class CinematicEffects {
         random = RandomSource.create(session.getLeastSignificantBits());
     }
 
-    static void doRegister(IEventBus gameBus) {
-        gameBus.addListener((PlaySoundSourceEvent event) -> notePlaying(event.getSound()));
-        gameBus.addListener((PlayStreamingSourceEvent event) -> notePlaying(event.getSound()));
-    }
 
-    private static void notePlaying(SoundInstance sound) {
+    public static void notePlaying(SoundInstance sound) {
         if (sound instanceof CueSound cue) SCCore.LOGGER.debug("过场 {} 的音源已开始播放 {}", cue.session, cue.getLocation());
     }
     void advance(double time) {

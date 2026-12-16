@@ -1,32 +1,15 @@
 package io.zershyan.sccore.cinematics.client;
 
-import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.cinematics.CinematicVisuals;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.material.FogType;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.event.ViewportEvent;
 
-final class CinematicVisualRenderer {
+public final class CinematicVisualRenderer {
     private static final int BLACK = 0xff000000;
 
-    static void doRegister(IEventBus modBus, IEventBus gameBus) {
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(SCCore.id("cinematic"), CinematicVisualRenderer::overlay));
-        gameBus.addListener(CinematicVisualRenderer::hideVanillaHud);
-        gameBus.addListener(CinematicVisualRenderer::fogColor);
-        gameBus.addListener(CinematicVisualRenderer::fogDistance);
-    }
-
-    private static void hideVanillaHud(RenderGuiLayerEvent.Pre event) {
-        if (event.getName().getNamespace().equals("minecraft") && CinematicController.INSTANCE.hideHud()) event.setCanceled(true);
-    }
-
-    private static void overlay(GuiGraphics graphics, DeltaTracker tracker) {
+    public static void render(GuiGraphics graphics, DeltaTracker tracker) {
         var controller = CinematicController.INSTANCE;
         var track = controller.visuals();
         if (track == null) return;
@@ -66,29 +49,4 @@ final class CinematicVisualRenderer {
         }
     }
 
-    private static void fogColor(ViewportEvent.ComputeFogColor event) {
-        var level = Minecraft.getInstance().level;
-        if (level == null || event.getCamera().getFluidInCamera() != FogType.NONE) return;
-        var controller = CinematicController.INSTANCE;
-        var environment = controller.environment(level, (float) event.getPartialTick());
-        if (environment == null || environment.fogColor() == null) return;
-        int rgb = environment.fogColor();
-        event.setRed(((rgb >>> 16) & 255) / 255f);
-        event.setGreen(((rgb >>> 8) & 255) / 255f);
-        event.setBlue((rgb & 255) / 255f);
-        controller.noteVisual("雾色");
-    }
-
-    private static void fogDistance(ViewportEvent.RenderFog event) {
-        var level = Minecraft.getInstance().level;
-        if (level == null || event.getType() != FogType.NONE) return;
-        var controller = CinematicController.INSTANCE;
-        var environment = controller.environment(level, (float) event.getPartialTick());
-        if (environment == null || environment.fogDistance() == null) return;
-        float end = Math.min(event.getFarPlaneDistance(), environment.fogDistance());
-        event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), end * .75f));
-        event.setFarPlaneDistance(end);
-        event.setCanceled(true);
-        controller.noteVisual("雾距");
-    }
 }

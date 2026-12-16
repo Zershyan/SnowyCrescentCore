@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.animation.AnimationPose;
 import io.zershyan.sccore.animation.client.AnimationClient;
 import io.zershyan.sccore.compat.SCCCompatFactory;
-import io.zershyan.sccore.compat.yes_steve_model.client.YsmFirstPerson;
+import io.zershyan.sccore.handler.client.FirstPersonHandler;
 import net.minecraft.client.Camera;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -27,7 +27,7 @@ import static io.zershyan.sccore.api.animation.AnimationClip.Channel.PITCH;
 import static io.zershyan.sccore.api.animation.AnimationClip.Joint.HEAD;
 
 /** 同一帧的眼位、身体与持物共用姿态，YSM 接管时只借用原版模型计算镜头。 */
-final class FirstPersonRenderer extends PlayerRenderer {
+public final class FirstPersonRenderer extends PlayerRenderer {
     private static final AnimationPose REST = new AnimationPose();
     private static final float RESPONSE_TICKS = 1.5f;
     private final AnimationPose displayed = new AnimationPose();
@@ -39,20 +39,20 @@ final class FirstPersonRenderer extends PlayerRenderer {
     private @Nullable HeadCameraTransform previous;
     private Vec3 origin = Vec3.ZERO;
 
-    FirstPersonRenderer(EntityRendererProvider.Context context, boolean slim) {
+    public FirstPersonRenderer(EntityRendererProvider.Context context, boolean slim) {
         super(context, slim);
         // 不经过 LivingEntityRenderer.render 时也要清除幼体默认值，否则护甲会绕开部件过滤。
         model.young = false;
         layers.removeIf(layer -> !(layer instanceof HumanoidArmorLayer<?, ?, ?> || layer instanceof PlayerItemInHandLayer<?, ?>));
     }
 
-    void reset() {
+    public void reset() {
         owner = null;
         previous = null;
         displayed.approach(REST, 1);
     }
 
-    @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks) {
+    public @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks) {
         if (player != owner) reset();
         owner = player;
         origin = player.getPosition(partial);
@@ -119,7 +119,7 @@ final class FirstPersonRenderer extends PlayerRenderer {
         return start.add(offset.normalize().scale(Math.max(0, offset.length() - 0.1)));
     }
 
-    boolean drawBody(LocalPlayer player, Camera camera, PoseStack stack, MultiBufferSource buffers) {
+    public boolean drawBody(LocalPlayer player, Camera camera, PoseStack stack, MultiBufferSource buffers) {
         if (owner != player) return false;
         var offset = origin.subtract(camera.getPosition());
         stack.pushPose();
@@ -129,8 +129,8 @@ final class FirstPersonRenderer extends PlayerRenderer {
             int light = getPackedLightCoords(player, partial);
             // 地图内容和持图手势由原版第一人称通道一起绘制。
             boolean drawHands = !player.isHolding(stackInHand -> stackInHand.getItem() instanceof MapItem);
-            var custom = SCCCompatFactory.YSM.testLoadedAndCall(() -> YsmFirstPerson.forPlayer(player, drawHands), null);
-            if (custom != null) return custom.draw(player, partial, stack, buffers, light);
+            var custom = SCCCompatFactory.YSM.drawFirstPerson(player, drawHands, partial, stack, buffers, light);
+            if (custom != null) return custom;
 
             stack.mulPose(body.last().pose());
             var vertices = buffers.getBuffer(model.renderType(getTextureLocation(player)));

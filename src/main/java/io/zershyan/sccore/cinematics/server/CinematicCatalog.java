@@ -2,8 +2,9 @@ package io.zershyan.sccore.cinematics.server;
 
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicScene;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson.Document;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
-import io.zershyan.sccore.cinematics.CinematicJson;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -15,6 +16,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,18 +27,18 @@ final class CinematicCatalog {
     private static final FileToIdConverter FILES = FileToIdConverter.json("cinematics");
     private static final Map<ResourceManager, Scan> PREPARED = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<ResourceLocation, CinematicScene> javaScenes;
-    private Map<ResourceLocation, CinematicScene> packs = Map.of();
+    private Map<ResourceLocation, Document> packs = Map.of();
     private Map<ResourceLocation, String> loadedSources = Map.of();
     private Map<ResourceLocation, Set<String>> resourceSources = Map.of();
     private Map<ResourceLocation, String> revisions = Map.of();
-    private Map<ResourceLocation, CinematicScene> active;
+    private Set<ResourceLocation> ids;
     private List<ResourceLocation> orderedIds;
     private long generation;
 
     CinematicCatalog(Map<ResourceLocation, CinematicScene> javaScenes) {
         this.javaScenes = Map.copyOf(javaScenes);
-        active = this.javaScenes;
-        orderedIds = active.keySet().stream().sorted().toList();
+        ids = this.javaScenes.keySet();
+        orderedIds = ids.stream().sorted().toList();
     }
 
     void publish(ResourceManager resources) {
@@ -45,28 +47,39 @@ final class CinematicCatalog {
     }
 
     void publish(Scan scan) {
-        Map<ResourceLocation, CinematicScene> next = new HashMap<>(scan.valid());
-        Map<ResourceLocation, String> sources = new HashMap<>(scan.validSources());
-        Map<ResourceLocation, String> digests = new HashMap<>(scan.revisions());
+        var next = new HashMap<>(scan.valid());
+        var sources = new HashMap<>(scan.validSources());
+        var digests = new HashMap<>(scan.revisions());
         for (ResourceLocation id : scan.discovered()) {
             if (next.containsKey(id) || !packs.containsKey(id)) continue;
             next.put(id, packs.get(id));
             if (loadedSources.containsKey(id)) sources.put(id, loadedSources.get(id));
             if (revisions.containsKey(id)) digests.put(id, revisions.get(id));
         }
-        Map<ResourceLocation, CinematicScene> combined = new HashMap<>(javaScenes);
-        combined.putAll(next);
+        var activeIds = new HashSet<>(javaScenes.keySet());
+        activeIds.addAll(next.keySet());
         packs = Map.copyOf(next);
         loadedSources = Map.copyOf(sources);
         revisions = Map.copyOf(digests);
         resourceSources = scan.resourceSources();
-        active = Map.copyOf(combined);
-        orderedIds = active.keySet().stream().sorted().toList();
+        ids = Set.copyOf(activeIds);
+        orderedIds = ids.stream().sorted().toList();
         generation++;
     }
 
-    @Nullable CinematicScene find(ResourceLocation id) { return active.get(id); }
-    Set<ResourceLocation> ids() { return active.keySet(); }
+    @Nullable CinematicScene find(ResourceLocation id) {
+        var pack = packs.get(id);
+        return pack == null ? javaScenes.get(id) : pack.scene();
+    }
+
+    @Nullable Document document(ResourceLocation id) {
+        var pack = packs.get(id);
+        if (pack != null) return pack;
+        var scene = javaScenes.get(id);
+        return scene == null ? null : CinematicSceneJson.fromScene(scene);
+    }
+
+    Set<ResourceLocation> ids() { return ids; }
     List<ResourceLocation> orderedIds() { return orderedIds; }
     long generation() { return generation; }
     String source(ResourceLocation id) { return loadedSources.getOrDefault(id, "java"); }
@@ -77,10 +90,10 @@ final class CinematicCatalog {
                 .anyMatch(source -> !CinematicEditorStorage.PACK_ID.equals(source));
     }
 
-    record Scan(Set<ResourceLocation> discovered, Map<ResourceLocation, CinematicScene> valid,
+    record Scan(Set<ResourceLocation> discovered, Map<ResourceLocation, Document> valid,
                 Map<ResourceLocation, String> validSources, Map<ResourceLocation, Set<String>> resourceSources,
                 Map<ResourceLocation, String> revisions) {
-        Scan(Set<ResourceLocation> discovered, Map<ResourceLocation, CinematicScene> valid) {
+        Scan(Set<ResourceLocation> discovered, Map<ResourceLocation, Document> valid) {
             this(discovered, valid, Map.of(), Map.of(), Map.of());
         }
     }
@@ -89,7 +102,7 @@ final class CinematicCatalog {
         @Override
         protected Scan prepare(ResourceManager manager, ProfilerFiller profiler) {
             var files = FILES.listMatchingResourceStacks(manager);
-            Map<ResourceLocation, CinematicScene> valid = new HashMap<>();
+            Map<ResourceLocation, Document> valid = new HashMap<>();
             Map<ResourceLocation, String> sources = new HashMap<>();
             Map<ResourceLocation, Set<String>> allSources = new HashMap<>();
             Map<ResourceLocation, String> digests = new HashMap<>();
@@ -100,8 +113,7 @@ final class CinematicCatalog {
                 var resource = stack.getLast();
                 try (InputStream input = resource.open()) {
                     byte[] data = input.readNBytes(CinematicCodecs.MAX_JSON_BYTES + 1);
-                    if (data.length > CinematicCodecs.MAX_JSON_BYTES) throw new IOException("文件超过过场大小限制");
-                    valid.put(id, CinematicJson.read(CinematicCodecs.SCENE, data));
+                    valid.put(id, CinematicSceneJson.read(data));
                     sources.put(id, resource.sourcePackId());
                     if (CinematicEditorStorage.PACK_ID.equals(resource.sourcePackId())) digests.put(id, CinematicEditorStorage.digest(data));
                 } catch (IOException | RuntimeException e) {

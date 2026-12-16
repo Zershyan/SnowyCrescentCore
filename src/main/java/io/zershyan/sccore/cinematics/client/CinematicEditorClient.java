@@ -1,12 +1,11 @@
 package io.zershyan.sccore.cinematics.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
 import io.zershyan.sccore.cinematics.CinematicEditorDraft;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.*;
-import io.zershyan.sccore.cinematics.network.CinematicEditorTransfer;
-import net.minecraft.client.KeyMapping;
+import io.zershyan.sccore.registry.SCCKeyMappings;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.*;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorTransfer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -14,22 +13,15 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-final class CinematicEditorClient {
-    private static final KeyMapping RETURN = new KeyMapping("key.sccore.cg.editor_return", InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_F8, "key.categories.misc");
+public final class CinematicEditorClient {
     private static @Nullable CinematicEditorClient active;
     private final UUID session;
     private final ClientPacketListener connection;
@@ -57,15 +49,11 @@ final class CinematicEditorClient {
         screen = new CinematicEditorScreen(this);
     }
 
-    static void doRegister(IEventBus modBus, IEventBus gameBus) {
-        modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(RETURN));
-        CinematicEditorPackets.installClient(CinematicEditorClient::receive);
-        gameBus.addListener(CinematicEditorClient::tick);
-        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut ignored) -> terminate(false));
-        gameBus.addListener((ClientPlayerNetworkEvent.Clone ignored) -> terminate(false));
+    public static void disconnect() {
+        terminate(false);
     }
 
-    private static void receive(Reply reply) {
+    public static void receive(Reply reply) {
         if (reply.message() instanceof Open && reply.number() == 0) {
             var mc = Minecraft.getInstance();
             var connection = mc.getConnection();
@@ -119,7 +107,7 @@ final class CinematicEditorClient {
                 var header = document.header;
                 generation = header.generation();
                 try {
-                    var scene = CinematicEditorDraft.decode(document.data.contents());
+                    var scene = CinematicSceneJson.read(document.data.contents());
                     if (openingPublished && header.id().equals(published)) screen.published(header.id(), header.source(), header.base(), scene);
                     else screen.setDraft(new CinematicEditorDraft(header.id(), header.source(), header.base(), scene));
                     openingPublished = false;
@@ -187,7 +175,7 @@ final class CinematicEditorClient {
         if (!live() || busy()) return;
         framing = true;
         Minecraft.getInstance().setScreen(null);
-        player.displayClientMessage(text("capture.hint", RETURN.getTranslatedKeyMessage()), true);
+        player.displayClientMessage(text("capture.hint", SCCKeyMappings.CINEMATIC_EDITOR_RETURN.getTranslatedKeyMessage()), true);
     }
 
     static void yieldToPlayback() {
@@ -250,7 +238,7 @@ final class CinematicEditorClient {
         if (editor.owns(mc.screen)) mc.setScreen(null);
     }
 
-    private static void tick(ClientTickEvent.Post ignored) {
+    public static void tick() {
         var editor = active;
         if (editor == null) return;
         var mc = Minecraft.getInstance();
@@ -258,7 +246,7 @@ final class CinematicEditorClient {
             terminate(false);
             return;
         }
-        while (RETURN.consumeClick()) {
+        while (SCCKeyMappings.CINEMATIC_EDITOR_RETURN.consumeClick()) {
             if (editor.framing && mc.screen == null && !CinematicController.INSTANCE.hasPlayback()) {
                 editor.framing = false;
                 editor.show(editor.screen);

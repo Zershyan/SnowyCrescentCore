@@ -1,6 +1,6 @@
 package io.zershyan.sccore.cinematics;
 
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.regex.Pattern;

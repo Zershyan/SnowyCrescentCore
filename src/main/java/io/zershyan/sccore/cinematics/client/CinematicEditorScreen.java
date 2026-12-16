@@ -3,7 +3,8 @@ package io.zershyan.sccore.cinematics.client;
 import com.google.gson.JsonObject;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicAnchor;
-import io.zershyan.sccore.api.cinematics.CinematicScene;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson.Document;
 import io.zershyan.sccore.cinematics.CinematicEditorDraft;
 import io.zershyan.sccore.cinematics.CinematicEditorFields.Kind;
 import io.zershyan.sccore.cinematics.CinematicEditorTimeline;
@@ -139,8 +140,8 @@ final class CinematicEditorScreen extends Screen {
         SCCore.LOGGER.debug("过场编辑器已打开草稿 {}", draft.id());
     }
 
-    void published(ResourceLocation id, String source, String base, CinematicScene scene) {
-        draft.published(id, source, base, scene);
+    void published(ResourceLocation id, String source, String base, Document document) {
+        draft.published(id, source, base, document);
         status(text("result.ok", id.toString()));
         SCCore.LOGGER.debug("过场编辑器已重新读取发布场景 {}", id);
     }
@@ -441,7 +442,7 @@ final class CinematicEditorScreen extends Screen {
         if (input.length() > MAX_JSON_BYTES) { status(text("result.too_large", "JSON")); return; }
         discardThen(() -> {
             try {
-                var scene = CinematicEditorDraft.decode(input.getBytes(StandardCharsets.UTF_8));
+                var scene = CinematicSceneJson.read(input.getBytes(StandardCharsets.UTF_8));
                 setDraft(new CinematicEditorDraft(SCCore.id("imported_scene"), "", "", scene));
             } catch (IOException | RuntimeException exception) { status(text("document.error", detail(exception))); }
         });
@@ -478,7 +479,7 @@ final class CinematicEditorScreen extends Screen {
         try {
             if (!Files.isRegularFile(path) || !path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) throw new IOException("JSON");
             try (InputStream stream = Files.newInputStream(path)) {
-                var scene = CinematicEditorDraft.decode(stream.readNBytes(MAX_JSON_BYTES + 1));
+                var scene = CinematicSceneJson.read(stream.readNBytes(MAX_JSON_BYTES + 1));
                 String name = path.getFileName().toString().toLowerCase(Locale.ROOT).replaceFirst("\\.json$", "").replaceAll("[^a-z0-9_-]", "_");
                 var id = SCCore.id(name.isBlank() ? "imported_scene" : name.substring(0, Math.min(name.length(), 64)));
                 setDraft(new CinematicEditorDraft(id, "", "", scene));

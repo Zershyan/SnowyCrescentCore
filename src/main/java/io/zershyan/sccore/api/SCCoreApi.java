@@ -25,6 +25,7 @@ import java.util.function.Supplier;
  * SnowyCrescentCore 对外核心 API 门面。
  */
 public class SCCoreApi {
+    /** 获取玩家动画入口。写操作须在该玩家所属游戏线程执行。 */
     public static AnimationPlayer animations(Player player) {
         return new AnimationPlayer(player);
     }
@@ -35,10 +36,12 @@ public class SCCoreApi {
         return PlayerPoseFrames.current(player);
     }
 
+    /** 获取所属服务器的过场入口，服务器未就绪时返回不可用的实现。 */
     public static CinematicApi cinematics(MinecraftServer server) {
         return CinematicServer.api(server);
     }
 
+    /** 客户端返回当前渲染插值，逻辑服务端返回 0。 */
     public static float tryGetPartialTick(Level level) {
         if (level.isClientSide()) {
             return clientGetPartialTick();

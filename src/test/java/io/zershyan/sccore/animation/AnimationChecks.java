@@ -1,5 +1,6 @@
 package io.zershyan.sccore.animation;
 
+import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.animation.client.PoseChecks;
 import io.zershyan.sccore.animation.client.vanilla.VanillaChecks;

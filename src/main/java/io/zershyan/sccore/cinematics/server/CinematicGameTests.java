@@ -10,23 +10,22 @@ import io.zershyan.sccore.cinematics.CinematicPresentation;
 import io.zershyan.sccore.cinematics.CinematicVisuals;
 import io.zershyan.sccore.api.cinematics.CinematicScene;
 import io.zershyan.sccore.api.cinematics.CinematicScene.*;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
 import io.zershyan.sccore.cinematics.CinematicClock;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
 import io.zershyan.sccore.cinematics.CinematicJson;
 import io.zershyan.sccore.cinematics.CinematicSample;
 import io.zershyan.sccore.cinematics.CinematicSampler;
 import io.zershyan.sccore.cinematics.CinematicValidation;
-import io.zershyan.sccore.cinematics.network.CinematicPackets;
-import io.zershyan.sccore.cinematics.network.CinematicPackets.Clock;
-import io.zershyan.sccore.cinematics.network.CinematicPackets.ToClient;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.Clock;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.ToClient;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.io.IOException;
@@ -46,12 +45,6 @@ public final class CinematicGameTests {
     private CinematicGameTests() {
     }
 
-    public static void doRegister(IEventBus modBus) {
-        modBus.addListener((RegisterGameTestsEvent event) -> {
-            event.register(CinematicGameTests.class);
-            event.register(CinematicEditorGameTests.class);
-        });
-    }
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void sceneRoundTrip(GameTestHelper test) {
@@ -93,7 +86,7 @@ public final class CinematicGameTests {
         var javaScene = CinematicSample.hall();
         var packScene = new CinematicScene(javaScene.durationTicks(), new Options(false, false, false), javaScene.tracks());
         var catalog = new CinematicCatalog(Map.of(id, javaScene));
-        catalog.publish(new CinematicCatalog.Scan(Set.of(id), Map.of(id, packScene)));
+        catalog.publish(new CinematicCatalog.Scan(Set.of(id), Map.of(id, CinematicSceneJson.fromScene(packScene))));
         var pinned = catalog.find(id);
         catalog.publish(new CinematicCatalog.Scan(Set.of(id), Map.of()));
         test.assertTrue(catalog.find(id) == packScene, "坏文件应保留上一份有效覆盖");
@@ -190,25 +183,22 @@ public final class CinematicGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
-    public static void playbackClockAndV2RoundTrip(GameTestHelper test) {
+    public static void playbackClockAndSceneRoundTrip(GameTestHelper test) throws IOException {
         var hall = CinematicSample.hall();
         var scene = CinematicScene.builder(hall.durationTicks())
                 .options(new Options(true, true, true, SkipMode.MAJORITY))
                 .track(CinematicSampler.camera(hall)).track(new EventTrack(List.of(new TimelineEvent(0, SCCore.id("marker")))))
                 .build();
-        try {
-            var restored = CinematicJson.read(CinematicCodecs.SCENE, CinematicJson.write(CinematicCodecs.SCENE, scene));
-            test.assertTrue(hall.formatVersion() == 1 && restored.formatVersion() == 2 && scene.equals(restored), "v1 保留，v2 可往返");
-        } catch (IOException exception) {
-            throw new IllegalStateException(exception);
-        }
-        test.assertTrue(CinematicValidation.validate(new CinematicScene(1, scene.durationTicks(), scene.options(), scene.tracks())).isError(),
-                "旧版格式不得混入新轨道或策略");
+        var encoded = CinematicSceneJson.write(CinematicSceneJson.fromScene(scene));
+        var restored = CinematicSceneJson.read(encoded).scene();
+        test.assertTrue(hall.formatVersion() == 1 && restored.formatVersion() == 1 && scene.equals(restored), "完整过场统一使用 V1");
+        test.assertTrue(CinematicValidation.validate(new CinematicScene(2, scene.durationTicks(), scene.options(), scene.tracks())).isError(),
+                "不再接受未发布的 V2 格式编号");
         var packet = new ToClient(UUID.randomUUID(), 1, new Clock(3, 1, 18.5, 4, true, 100));
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             ToClient.CODEC.encode(buffer, packet);
-            test.assertTrue(packet.equals(ToClient.CODEC.decode(buffer)) && !buffer.isReadable(), "播控包必须按 v2 完整往返");
+            test.assertTrue(packet.equals(ToClient.CODEC.decode(buffer)) && !buffer.isReadable(), "播控包必须保持既有协议并完整往返");
         } finally {
             buffer.release();
         }

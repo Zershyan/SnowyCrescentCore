@@ -1,6 +1,6 @@
 {
   "duration_ticks": 300,
-  "format_version": 2,
+  "format_version": 1,
   "options": {
     "hide_hud": true,
     "skip": "majority"

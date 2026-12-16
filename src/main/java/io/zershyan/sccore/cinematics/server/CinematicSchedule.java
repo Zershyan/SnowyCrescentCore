@@ -1,7 +1,7 @@
 package io.zershyan.sccore.cinematics.server;
 
 import io.zershyan.sccore.api.cinematics.CinematicApi.Phase;
-import io.zershyan.sccore.cinematics.network.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 
 import java.util.HashSet;
 import java.util.Set;

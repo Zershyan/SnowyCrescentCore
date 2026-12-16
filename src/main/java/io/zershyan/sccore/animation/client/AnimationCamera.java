@@ -1,9 +1,9 @@
 package io.zershyan.sccore.animation.client;
 
-import io.zershyan.sccore.animation.AnimationLayers;
 import io.zershyan.sccore.animation.AnimationTimeline;
-import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
-import io.zershyan.sccore.registry.AnimationAttachments;
+import io.zershyan.sccore.handler.client.CinematicClientHandler;
+import io.zershyan.sccore.registry.SCCAttachments;
+import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,8 +19,8 @@ public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPi
     private static @Nullable AnimationTimeline current(@Nullable LocalPlayer player) {
         if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()
                 || Minecraft.getInstance().getCameraEntity() != player || CinematicClientHandler.locked()) return null;
-        var synced = player.getExistingData(AnimationAttachments.SYNCED).orElse(AnimationLayers.EMPTY);
-        var local = player.getExistingData(AnimationAttachments.LOCAL).orElse(AnimationLayers.EMPTY);
+        var synced = player.getExistingData(SCCAttachments.SYNCED).orElse(AnimationLayers.EMPTY);
+        var local = player.getExistingData(SCCAttachments.LOCAL).orElse(AnimationLayers.EMPTY);
         return synced.select(local, player.level().getGameTime(), AnimationClient.clips(), clip -> !clip.camera().isEmpty());
     }
 

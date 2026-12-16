@@ -16,26 +16,15 @@ import io.zershyan.sccore.cinematics.CinematicJson;
 import io.zershyan.sccore.cinematics.CinematicPresentation;
 import io.zershyan.sccore.cinematics.CinematicSampler;
 import io.zershyan.sccore.cinematics.CinematicValidation;
-import io.zershyan.sccore.cinematics.network.CinematicPackets;
-import io.zershyan.sccore.cinematics.network.CinematicPackets.*;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
-import net.neoforged.neoforge.event.OnDatapackSyncEvent;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraft.server.packs.resources.PreparableReloadListener;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -73,18 +62,23 @@ public final class CinematicServer implements CinematicApi {
         editor = new CinematicEditorServer(this, server);
     }
 
-    public static void doRegister(IEventBus gameBus) {
-        gameBus.addListener((AddReloadListenerEvent event) -> event.addListener(new CinematicCatalog.Listener()));
-        gameBus.addListener(CinematicServer::startServer);
-        gameBus.addListener(CinematicServer::reload);
-        gameBus.addListener(CinematicServer::tickServer);
-        gameBus.addListener(CinematicServer::stopServer);
-        gameBus.addListener(CinematicServer::disconnect);
-        gameBus.addListener(CinematicServer::changeDimension);
-        gameBus.addListener(EventPriority.LOWEST, CinematicServer::death);
-        gameBus.addListener(CinematicServer::tracking);
-        gameBus.addListener(CinematicServer::entityLeave);
-        gameBus.addListener(EventPriority.LOWEST, CinematicServer::npcTeleport);
+    public static PreparableReloadListener reloadListener() {
+        return new CinematicCatalog.Listener();
+    }
+
+    public static Set<ResourceLocation> sceneIds(MinecraftServer server) {
+        var instance = get(server);
+        return instance == null ? Set.of() : instance.catalog.ids();
+    }
+
+    public static Set<UUID> sessionIds(MinecraftServer server) {
+        var instance = get(server);
+        return instance == null ? Set.of() : instance.sessionIds();
+    }
+
+    public static boolean requestSkip(ServerPlayer player) {
+        var instance = get(player.server);
+        return instance != null && instance.skip(player);
     }
 
     public static CinematicApi api(MinecraftServer server) {
@@ -392,72 +386,46 @@ public final class CinematicServer implements CinematicApi {
         if (instance != null) action.accept(instance);
     }
 
-    private static void startServer(ServerAboutToStartEvent event) {
-        var server = event.getServer();
-        var registry = NeoForge.EVENT_BUS.post(new CinematicRegistrationEvent());
+    public static void start(MinecraftServer server, CinematicRegistrationEvent registry) {
         var catalog = new CinematicCatalog(registry.definitions());
         catalog.publish(server.getResourceManager());
         SERVERS.put(server, new CinematicServer(server, catalog, registry.handlers(), registry.npcActions()));
     }
 
-    private static void reload(OnDatapackSyncEvent event) {
-        if (event.getPlayer() != null) return;
-        var server = event.getPlayerList().getServer();
+    public static void reload(MinecraftServer server) {
         onServer(server, instance -> instance.catalog.publish(server.getResourceManager()));
     }
 
-    private static void tickServer(ServerTickEvent.Post event) {
-        var server = event.getServer();
+    public static void tick(MinecraftServer server) {
         onServer(server, instance -> {
             instance.editor.tick(server.getTickCount());
             instance.tick(server.getTickCount());
         });
     }
 
-    private static void stopServer(ServerStoppingEvent event) {
-        var instance = SERVERS.remove(event.getServer());
+    public static void stop(MinecraftServer server) {
+        var instance = SERVERS.remove(server);
         if (instance != null) {
             instance.editor.close();
             new ArrayList<>(instance.sessions.values()).forEach(session -> instance.finish(session, EndReason.STOPPED, null));
         }
     }
 
-    private static void disconnect(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) participantLost(player);
-    }
-
-    private static void changeDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) participantLost(player);
-    }
-
-    private static void participantLost(ServerPlayer player) {
+    public static void participantLost(ServerPlayer player) {
         onServer(player.server, instance -> {
             instance.editor.leave(player);
             if (!instance.internalTeleports.contains(player.getUUID())) instance.depart(player, EndReason.PARTICIPANT_LOST);
         });
     }
 
-    private static void death(LivingDeathEvent event) {
-        if (event.isCanceled()) return;
-        if (event.getEntity() instanceof ServerPlayer player) participantLost(player);
-        else if (event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel level) removeNpc(mob, level);
-    }
-
-    private static void npcTeleport(EntityTeleportEvent event) {
-        if (!event.isCanceled() && event.getEntity() instanceof Mob mob && mob.level() instanceof ServerLevel level) removeNpc(mob, level);
-    }
-    private static void entityLeave(EntityLeaveLevelEvent event) {
-        if (event.getEntity() instanceof Mob mob && event.getLevel() instanceof ServerLevel level) removeNpc(mob, level);
-    }
-
-    private static void removeNpc(Mob mob, ServerLevel level) {
+    public static void removeNpc(Mob mob, ServerLevel level) {
         onServer(level.getServer(), instance -> {
             var session = instance.npcReservations.get(mob.getUUID());
             if (session != null && session.level == level) instance.finish(session, EndReason.PARTICIPANT_LOST, mob.getUUID());
         });
     }
-    private static void tracking(PlayerEvent.StartTracking event) {
-        if (!(event.getEntity() instanceof ServerPlayer observer) || !(event.getTarget() instanceof ServerPlayer actor)) return;
+
+    public static void track(ServerPlayer observer, ServerPlayer actor) {
         onServer(observer.server, instance -> observer.server.execute(() -> {
             var session = instance.reserved.get(actor.getUUID());
             if (session != null && session.playing() && observer.serverLevel() == session.level) {

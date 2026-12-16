@@ -2,12 +2,12 @@ package io.zershyan.sccore.cinematics.server;
 
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicScene;
-import io.zershyan.sccore.cinematics.CinematicCodecs;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson.Document;
 import io.zershyan.sccore.cinematics.CinematicEditorIds;
-import io.zershyan.sccore.cinematics.CinematicJson;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Code;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Result;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Upload;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Code;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Result;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Upload;
 import net.minecraft.SharedConstants;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -78,17 +78,20 @@ final class CinematicEditorPublisher {
     }
 
     private Stage stage(Upload upload, byte[] bytes) {
-        CinematicScene scene;
-        byte[] canonical;
+        Document document;
         try {
-            scene = CinematicJson.read(CinematicCodecs.SCENE, bytes);
-            canonical = CinematicJson.write(CinematicCodecs.SCENE, scene);
+            document = CinematicSceneJson.read(bytes);
         } catch (IOException | RuntimeException exception) {
             return new Stage(null, null, Code.INVALID);
         }
-        if (canonical.length > CinematicCodecs.MAX_JSON_BYTES) return new Stage(null, null, Code.TOO_LARGE);
+        byte[] canonical;
         try {
-            return new Stage(scene, storage.prepare(upload.id(), upload.base(), canonical), null);
+            canonical = CinematicSceneJson.write(document);
+        } catch (IllegalArgumentException exception) {
+            return new Stage(null, null, Code.TOO_LARGE);
+        }
+        try {
+            return new Stage(document.scene(), storage.prepare(upload.id(), upload.base(), canonical), null);
         } catch (CinematicEditorStorage.Conflict conflict) {
             return new Stage(null, null, Code.CONFLICT);
         } catch (IOException | RuntimeException exception) {

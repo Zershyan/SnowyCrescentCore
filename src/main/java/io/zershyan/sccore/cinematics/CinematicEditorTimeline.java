@@ -274,17 +274,23 @@ public final class CinematicEditorTimeline {
             var shot = shots.get(i).getAsJsonObject();
             int end = value(shot, "end");
             if (tick <= value(shot, "start") || tick >= end) continue;
-            var sampled = CinematicSampler.cameraKey(CinematicCodecs.SHOT.parse(JsonOps.INSTANCE, shot).getOrThrow(), tick);
-            var boundary = CinematicCodecs.CAMERA_KEY.encodeStart(JsonOps.INSTANCE, sampled).getOrThrow();
             var next = shot.deepCopy();
             var left = new JsonArray();
-            var nextKeys = new JsonArray();
-            nextKeys.add(boundary.deepCopy());
+            var right = new JsonArray();
+            JsonElement boundary = null;
             for (var element : shot.getAsJsonArray("keys")) {
                 int at = value(element.getAsJsonObject(), "tick");
                 if (at < tick) left.add(element);
-                if (at > tick) nextKeys.add(element);
+                else if (at > tick) right.add(element);
+                else boundary = element;
             }
+            if (boundary == null) {
+                var sampled = CinematicSampler.cameraKey(CinematicCodecs.SHOT.parse(JsonOps.INSTANCE, shot).getOrThrow(), tick);
+                boundary = CinematicCodecs.CAMERA_KEY.encodeStart(JsonOps.INSTANCE, sampled).getOrThrow();
+            }
+            var nextKeys = new JsonArray();
+            nextKeys.add(boundary.deepCopy());
+            nextKeys.addAll(right);
             left.add(boundary);
             shot.addProperty("end", tick);
             shot.add("keys", left);

@@ -3,6 +3,7 @@ package io.zershyan.sccore.cinematics.server;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.CinematicAnchor;
+import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
 import io.zershyan.sccore.cinematics.CinematicEditorDraft;
 import io.zershyan.sccore.cinematics.CinematicEditorFields.Kind;
@@ -13,11 +14,11 @@ import io.zershyan.sccore.cinematics.CinematicEditorTimeline.Ref;
 import io.zershyan.sccore.cinematics.CinematicSample;
 import io.zershyan.sccore.cinematics.CinematicSampler;
 import io.zershyan.sccore.cinematics.CinematicVisuals;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Code;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Result;
-import io.zershyan.sccore.cinematics.network.CinematicEditorPackets.Upload;
-import io.zershyan.sccore.cinematics.network.CinematicEditorTransfer;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Code;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Result;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Upload;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorTransfer;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
@@ -46,6 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
 @PrefixGameTestTemplate(false)
 public final class CinematicEditorGameTests {
     private static final String TEMPLATE = "cinematics_test";
+    // 专用测试服快速推进 tick，异步磁盘写入与重载耗时仍按实际时间计算。
+    private static final int RELOAD_TIMEOUT_TICKS = 4_000;
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void editorDocuments(GameTestHelper test) throws IOException {
@@ -56,7 +59,13 @@ public final class CinematicEditorGameTests {
         rejectsDocument(test, "{\"duration_ticks\":}".getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, new byte[]{(byte) 0xc3, 0x28});
         rejectsDocument(test, new byte[CinematicCodecs.MAX_JSON_BYTES + 1]);
-        rejectsDocument(test, ("[".repeat(60) + "0" + "]".repeat(60)).getBytes(StandardCharsets.UTF_8));
+        var json = CinematicSceneJson.fromScene(CinematicSample.stage()).json().toString();
+        rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":2").getBytes(StandardCharsets.UTF_8));
+        rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1.5").getBytes(StandardCharsets.UTF_8));
+        rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1,\"format_version\":1").getBytes(StandardCharsets.UTF_8));
+        rejectsDocument(test, json.replace("sccore:camera", "test:unknown_track").getBytes(StandardCharsets.UTF_8));
+        rejectsDocument(test, ("{\"extensions\":{\"test:deep\":" + "[".repeat(60) + "0" + "]".repeat(60) + "}}")
+                .getBytes(StandardCharsets.UTF_8));
         for (String id : List.of("sccore:a/../b", "sccore:/a", "sccore:aux/path", "con:shot", "sccore:a//b", "sccore:nested/fail.json")) {
             test.assertFalse(CinematicEditorIds.writable(ResourceLocation.parse(id)), "不应允许发布到该目标：" + id);
         }
@@ -120,12 +129,12 @@ public final class CinematicEditorGameTests {
         try {
             draft.edit(doc -> CinematicEditorTimeline.apply(doc, Ref.SCENE, Map.of("duration_ticks", "50")));
             test.fail("缩短时长不得静默丢掉越界条目");
-        } catch (IllegalStateException expected) {
+        } catch (IllegalArgumentException expected) {
             test.assertTrue(draft.scene() == previous, "无效事务不应提交");
         }
         test.assertTrue(draft.undo() && draft.redo() && draft.scene() == previous, "拖动应是单个可撤销事务");
         draft.edit(doc -> CinematicEditorTimeline.addTrack(doc, Kind.VISUALS));
-        test.assertTrue(draft.scene().formatVersion() == 2 && draft.undo() && draft.scene().formatVersion() == 1, "新增 v2 轨道升级，撤销还原旧版本");
+        test.assertTrue(draft.scene().formatVersion() == 1 && draft.undo() && draft.scene() == previous, "新增轨道与撤销均保持 V1");
 
         var stage = new CinematicEditorDraft(SCCore.id("stage_edit"), "", "", CinematicSample.stage());
         var firstSubtitle = lane(stage, Lane.SUBTITLES).spans().getFirst().ref();
@@ -161,7 +170,7 @@ public final class CinematicEditorGameTests {
         }
     }
 
-    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, timeoutTicks = 280)
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, timeoutTicks = RELOAD_TIMEOUT_TICKS)
     public static void editorPublishesAndRollsBack(GameTestHelper test) {
         var server = test.getLevel().getServer();
         var cinematics = Objects.requireNonNull(CinematicServer.get(server));
@@ -175,7 +184,19 @@ public final class CinematicEditorGameTests {
         var response = new AtomicReference<Result>();
         var path = sceneFile(server, id);
         byte[] legacy = new CinematicEditorDraft(id, "", "", oldScene).export();
-        byte[] current = new CinematicEditorDraft(id, "", "", newScene).export();
+        var source = CinematicSceneJson.fromScene(newScene).json();
+        var extensions = new com.google.gson.JsonObject();
+        extensions.addProperty("test:notes", "发布后仍可读取");
+        source.add("extensions", extensions);
+        var key = source.getAsJsonArray("tracks").get(0).getAsJsonObject().getAsJsonArray("shots")
+                .get(0).getAsJsonObject().getAsJsonArray("keys").get(0).getAsJsonObject();
+        key.addProperty("future_optional", true);
+        var draft = new CinematicEditorDraft(id, "", "", CinematicSceneJson.fromJson(source));
+        draft.edit(doc -> CinematicEditorTimeline.capture(doc, 0, 0, Map.of("fov", "90")));
+        test.assertTrue(draft.undo() && draft.redo() && draft.document().has("extensions"), "编辑与历史必须保留扩展");
+        var expectedDocument = draft.document();
+        var currentScene = draft.scene();
+        byte[] current = draft.export();
         var first = new Upload(id, "", true, legacy.length);
         test.assertValueEqual(publisher.rejection(new Upload(SCCore.id(CinematicSample.ID), "", true, legacy.length)), Code.CONFLICT, "内置场景不能被覆盖");
         publisher.publish(first, legacy, () -> true, response::set);
@@ -194,7 +215,10 @@ public final class CinematicEditorGameTests {
             response.set(null);
             publisher.publish(new Upload(id, catalog.revision(id), true, current.length), current, () -> true, response::set);
         }).thenWaitUntil(() -> successfulReply(test, response, Code.OK)).thenExecute(() -> {
-            test.assertValueEqual(catalog.find(id), newScene, "恢复后可正常再次发布");
+            test.assertValueEqual(catalog.find(id), currentScene, "恢复后可正常再次发布");
+            var published = Objects.requireNonNull(catalog.document(id)).json();
+            test.assertValueEqual(published, expectedDocument, "发布与重载必须保留完整原文档");
+            test.assertTrue(published.toString().contains("future_optional"), "编辑的关键帧不能丢失其他字段");
             publisher.close();
             test.assertTrue(Arrays.equals(read(path), current), "停服不能回滚已经确认的场景");
         });
@@ -227,7 +251,7 @@ public final class CinematicEditorGameTests {
                 }).thenSucceed();
     }
 
-    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown", timeoutTicks = 280)
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown", timeoutTicks = RELOAD_TIMEOUT_TICKS)
     public static void editorRestoresUnconfirmedSceneOnStop(GameTestHelper test) {
         var server = test.getLevel().getServer();
         var cinematics = Objects.requireNonNull(CinematicServer.get(server));
@@ -270,7 +294,7 @@ public final class CinematicEditorGameTests {
                 }).thenSucceed();
     }
 
-    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown_recovery", timeoutTicks = 280)
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE, batch = "cinematic_shutdown_recovery", timeoutTicks = RELOAD_TIMEOUT_TICKS)
     public static void editorIgnoresRecoveryCompletionAfterStop(GameTestHelper test) {
         var server = test.getLevel().getServer();
         var cinematics = Objects.requireNonNull(CinematicServer.get(server));

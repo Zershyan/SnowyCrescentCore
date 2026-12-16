@@ -1,5 +1,6 @@
 package io.zershyan.sccore.animation;
 
+import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.AnimationClip.Channel;
 import io.zershyan.sccore.api.animation.AnimationClip.Joint;

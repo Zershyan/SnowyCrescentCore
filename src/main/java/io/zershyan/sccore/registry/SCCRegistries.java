@@ -21,7 +21,7 @@ public class SCCRegistries {
     public static final Registry<MessageQueueType<?>> MESSAGE_QUEUE =
             new RegistryBuilder<>(MESSAGE_QUEUE_KEY).create();
 
-    public static void createRegistry(NewRegistryEvent event) {
+    private static void createRegistry(NewRegistryEvent event) {
         event.register(MESSAGE_QUEUE);
     }
 
