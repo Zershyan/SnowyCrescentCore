@@ -1,5 +1,6 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
+import io.zershyan.sccore.animation.client.vanilla.FirstPersonHandler;
 import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
 import net.minecraft.client.Camera;
 import net.minecraft.world.entity.Entity;
@@ -23,11 +24,18 @@ public abstract class MixinCinematicCamera {
     protected abstract void setRotation(float yaw, float pitch, float roll);
 
     @Inject(method = "setup", at = @At("TAIL"))
-    private void sccore$applyCinematic(BlockGetter level, Entity entity, boolean thirdPerson, boolean reverse, float partial, CallbackInfo ci) {
-        var view = CinematicClientHandler.view((Camera) (Object) this, partial);
-        if (view == null) return;
-        detached = true;
-        setPosition(view.position());
-        setRotation(view.yaw(), view.pitch(), view.roll());
+    private void sccore$applyView(BlockGetter level, Entity entity, boolean thirdPerson, boolean reverse, float partial, CallbackInfo ci) {
+        var camera = (Camera) (Object) this;
+        var view = CinematicClientHandler.view(camera, partial);
+        if (view != null) {
+            detached = true;
+            setPosition(view.position());
+            setRotation(view.yaw(), view.pitch(), view.roll());
+        }
+        var firstPerson = FirstPersonHandler.setup(camera, partial);
+        if (firstPerson != null) {
+            setPosition(firstPerson.position());
+            setRotation(firstPerson.yaw(), firstPerson.pitch(), firstPerson.roll());
+        }
     }
 }

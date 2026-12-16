@@ -21,10 +21,12 @@ public final class VanillaAnimation {
     private static final ThreadLocal<VanillaAnimation> CURRENT = new ThreadLocal<>();
     private final PlayerModel<?> player;
     private final JointPose pose;
+    private final boolean firstPerson;
 
-    private VanillaAnimation(PlayerModel<?> player, JointPose pose) {
+    VanillaAnimation(PlayerModel<?> player, JointPose pose, boolean firstPerson) {
         this.player = player;
         this.pose = pose;
+        this.firstPerson = firstPerson;
     }
 
     public static @Nullable VanillaAnimation current() {
@@ -32,14 +34,18 @@ public final class VanillaAnimation {
     }
 
     public static void render(@Nullable AbstractClientPlayer actor, @Nullable PlayerModel<?> model, float partial, Runnable draw) {
-        var previous = CURRENT.get();
         var sampled = actor != null && model != null ? AnimationClient.sample(actor, partial) : null;
-        if (previous == null && sampled == null) {
+        withFrame(sampled == null || model == null ? null : new VanillaAnimation(model, sampled, false), draw);
+    }
+
+    static void withFrame(@Nullable VanillaAnimation frame, Runnable draw) {
+        var previous = CURRENT.get();
+        if (previous == null && frame == null) {
             draw.run();
             return;
         }
         try {
-            if (sampled != null) CURRENT.set(new VanillaAnimation(model, sampled));
+            if (frame != null) CURRENT.set(frame);
             else CURRENT.remove();
             draw.run();
         } finally {
@@ -52,20 +58,31 @@ public final class VanillaAnimation {
         VanillaRig.rotate(stack, pose, ROOT, 0, VanillaRig.HIP, 1);
     }
 
+    void head(PoseStack stack) {
+        VanillaRig.upperBody(stack, pose, true);
+        transform(player.head, HEAD, stack, () -> player.head.translateAndRotate(stack));
+    }
+
     public boolean draw(HumanoidModel<?> model, PoseStack stack, VertexConsumer out, int light, int overlay, int color) {
         if (model != player && !(model instanceof HumanoidArmorModel<?>)) return false;
         var pass = new Pass(stack, out, light, overlay, color);
-        pass.head(model.head);
-        pass.head(model.hat);
+        if (!firstPerson) {
+            pass.head(model.head);
+            pass.head(model.hat);
+        }
         pass.part(model.body, Limb.BODY);
-        pass.part(model.leftArm, Limb.ARM_L);
-        pass.part(model.rightArm, Limb.ARM_R);
+        if (!firstPerson) {
+            pass.part(model.leftArm, Limb.ARM_L);
+            pass.part(model.rightArm, Limb.ARM_R);
+        }
         pass.part(model.leftLeg, Limb.LEG_L);
         pass.part(model.rightLeg, Limb.LEG_R);
         if (model == player) {
             pass.part(player.jacket, Limb.BODY);
-            pass.part(player.leftSleeve, Limb.ARM_L);
-            pass.part(player.rightSleeve, Limb.ARM_R);
+            if (!firstPerson) {
+                pass.part(player.leftSleeve, Limb.ARM_L);
+                pass.part(player.rightSleeve, Limb.ARM_R);
+            }
             pass.part(player.leftPants, Limb.LEG_L);
             pass.part(player.rightPants, Limb.LEG_R);
         }

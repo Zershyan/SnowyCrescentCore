@@ -166,7 +166,9 @@
   "command.sccore.cg.stopped": "已停止过场，会话：%s。",
   "key.sccore.cg.editor_return": "返回过场编辑器",
   "key.sccore.cg.skip": "跳过过场",
+  "key.sccore.toggle_first_person": "切换真实第一人称",
   "sccore.configuration.developmentConfig": "开发环境配置",
   "sccore.configuration.enableExample": "开启SCCore的代码示例",
+  "sccore.configuration.real_first_person": "真实第一人称",
   "sccore.resources": "Resources for SCCore"
 }

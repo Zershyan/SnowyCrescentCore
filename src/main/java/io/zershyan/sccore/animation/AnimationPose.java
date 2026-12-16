@@ -36,6 +36,34 @@ public final class AnimationPose implements JointPose {
         return values[index] + base * (1 - weights[index]);
     }
 
+    // 分开平滑动画值和覆盖权重，玩家每帧输入的基础姿态不参与插值。
+    public void approach(AnimationPose target, float amount) {
+        if (amount <= 0 || !Float.isFinite(amount)) return;
+        int pending = mask | target.mask;
+        while (pending != 0) {
+            int joint = Integer.numberOfTrailingZeros(pending);
+            int bit = 1 << joint;
+            pending &= ~bit;
+            boolean active = (target.mask & bit) != 0;
+            for (int channel = 0; channel < STRIDE; channel++) {
+                int index = joint * STRIDE + channel;
+                float delta = target.values[index] - values[index];
+                if (channel >= Channel.PITCH.ordinal()) delta = (float) Math.IEEEremainder(delta, Math.TAU);
+                float weight = target.weights[index];
+                if (amount >= 1 || Math.abs(delta) < 1e-5f && Math.abs(weight - weights[index]) < 1e-5f) {
+                    values[index] = target.values[index];
+                    weights[index] = weight;
+                } else {
+                    values[index] += amount * delta;
+                    weights[index] = Mth.lerp(amount, weights[index], weight);
+                    active = true;
+                }
+            }
+            if (active) mask |= bit;
+            else mask &= ~bit;
+        }
+    }
+
     public void sampleLayers(Map<ResourceLocation, AnimationClip> clips, AnimationLayers synced, AnimationLayers local,
                              long now, float partial) {
         var server = synced.active(now).entries();

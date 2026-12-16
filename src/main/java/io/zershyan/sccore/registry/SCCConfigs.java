@@ -1,5 +1,6 @@
 package io.zershyan.sccore.registry;
 
+import io.zershyan.sccore.registry.config.ClientConfig;
 import io.zershyan.sccore.registry.config.StartupConfig;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
@@ -14,6 +15,7 @@ public class SCCConfigs {
     }
 
     public static void registerClient(ModContainer modContainer) {
+        modContainer.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
         modContainer.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
     }
 }

@@ -3,6 +3,7 @@ package io.zershyan.sccore.animation.client;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.animation.AnimationLayers;
 import io.zershyan.sccore.animation.AnimationPose;
+import io.zershyan.sccore.animation.client.vanilla.FirstPersonHandler;
 import io.zershyan.sccore.registry.AnimationAttachments;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.neoforged.api.distmarker.Dist;
@@ -21,6 +22,7 @@ public final class AnimationClient {
     private static void doRegister(IEventBus modBus, IEventBus gameBus) {
         modBus.addListener((RegisterClientReloadListenersEvent event) -> event.registerReloadListener(new AnimationLibrary()));
         CinematicMotion.doRegister(gameBus);
+        FirstPersonHandler.doRegister(modBus, gameBus);
     }
 
     public static @Nullable AnimationPose sample(AbstractClientPlayer player, float partial) {

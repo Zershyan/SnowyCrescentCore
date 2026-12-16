@@ -15,6 +15,7 @@ import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
 
 public final class VanillaChecks {
     public static void run() {
+        FirstPersonChecks.run();
         for (boolean slim : new boolean[]{true, false}) {
             var model = LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, slim), 64, 64).bakeRoot();
             check(SegmentedMesh.of(model.getChild("body"), true).vertices().size() == 72, "躯干面片数");
