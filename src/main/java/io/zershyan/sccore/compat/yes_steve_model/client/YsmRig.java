@@ -1,9 +1,6 @@
 package io.zershyan.sccore.compat.yes_steve_model.client;
 
-import com.elfmcys.ysm.YesSteveModel;
 import com.elfmcys.ysm.capability.PlayerAnimatableCapability;
-import com.elfmcys.ysm.capability.YsmClientAttachments;
-import com.elfmcys.ysm.config.ClientConfig;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoModel;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -34,12 +31,6 @@ public final class YsmRig {
 
     public static void doRegister(IEventBus gameBus) {
         gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> MODELS.clear());
-    }
-
-    public static boolean replacesLocalPlayer(AbstractClientPlayer player) {
-        return YesSteveModel.isAvailable() && !ClientConfig.DISABLE_SELF_MODEL.get()
-                && YsmClientAttachments.playerAnimatable(player)
-                .filter(owner -> owner.isPresentationAllowed() && owner.getLoadedGeoModel() != null).isPresent();
     }
 
     YsmRig(Iterable<AnimatedGeoBone> modelBones) {
@@ -83,6 +74,7 @@ public final class YsmRig {
     public static void prepare(PlayerAnimatableCapability owner) {
         var model = owner.getLoadedGeoModel();
         if (model == null) return;
+        YsmFirstPerson.prepared(owner, model);
         var pose = RenderSystem.isOnRenderThread() && owner.getEntity() instanceof AbstractClientPlayer player
                 ? AnimationClient.sample(player, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true)) : null;
         if (pose == null) {
@@ -96,7 +88,7 @@ public final class YsmRig {
 
     public static boolean extract(AnimatedGeoModel model, BooleanSupplier extract) {
         var frame = MODELS.get(model);
-        return frame == null ? extract.getAsBoolean() : frame.rig.extract(frame.pose, extract);
+        return YsmFirstPerson.extract(model, frame == null ? extract : () -> frame.rig.extract(frame.pose, extract));
     }
 
     boolean extract(JointPose pose, BooleanSupplier extract) {

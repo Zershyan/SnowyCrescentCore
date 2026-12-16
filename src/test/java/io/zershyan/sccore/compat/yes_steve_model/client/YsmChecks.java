@@ -17,6 +17,7 @@ import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
 
 public final class YsmChecks {
     public static void run() {
+        firstPerson();
         var base = new Matrix4f().translation(3, -2, 5).rotateY(0.8f).scale(1, 0.6f, 1);
         var parent = new Matrix4f().translate(0.125f, 0.25f, 0).rotateX(0.3f);
         var bonePose = new Matrix4f(parent).rotateZ(0.6f);
@@ -64,5 +65,41 @@ public final class YsmChecks {
             }), "应保留提取器的失败结果");
             near(shin.getRotationX(), 0.5);
         }
+    }
+
+    private static void firstPerson() {
+        var bones = List.of(bone("Root", ""), bone("AllBody", "Root"), bone("UpperBody", "AllBody"),
+                bone("AllHead", "UpperBody"), bone("Head", "AllHead"), bone("Hair", "Head"),
+                bone("LeftArm", "UpperBody"), bone("LeftForeArm", "LeftArm"), bone("Sleeve", "LeftForeArm"),
+                bone("RightArm", "UpperBody"), bone("RightHandLocator", "RightArm"), bone("RightLeg", "AllBody"));
+        var layout = YsmPose.layout(bones);
+        check(layout.joints()[0] == null && layout.joints()[1] == ROOT && layout.joints()[4] == HEAD,
+                "YSM 第一人称不能改变全身关节映射");
+        for (int i = 0; i < bones.size(); i++) {
+            check(layout.visible(i, true) == (i < 3 || i > 5), "第一人称误过滤：" + bones.get(i).name());
+            check(layout.visible(i, false) == (i < 3 || i > 10), "读图时误过滤：" + bones.get(i).name());
+        }
+        var animated = bones.stream().map(bone -> new AnimatedGeoBone(bone, new float[AnimatedGeoModel.BONE_ATTRIBUTE_COUNT], 0)).toList();
+        animated.get(6).setHidden(false, true);
+        animated.get(8).setHidden(true, false);
+        var error = new IllegalStateException("中止读图");
+        try {
+            layout.withoutArms(animated, () -> {
+                check(animated.subList(6, 11).stream().allMatch(AnimatedGeoBone::areCubesHidden), "地图手臂重复");
+                check(!animated.get(2).areCubesHidden() && !animated.get(11).areCubesHidden(), "读图时身体丢失");
+                throw error;
+            });
+            throw new AssertionError("读图异常丢失");
+        } catch (IllegalStateException e) {
+            check(e == error, "读图异常被替换");
+        }
+        for (int i = 0; i < animated.size(); i++) {
+            var bone = animated.get(i);
+            check(bone.areCubesHidden() == (i == 8) && bone.areChildrenHidden() == (i == 6), "读图后可见性泄漏：" + bone.getName());
+        }
+    }
+
+    private static GeoBone bone(String name, String parent) {
+        return new GeoBone(BoneProto.newBuilder().setName(name).setParent(parent).addPivot(0, 0, 0).addRotate(0, 0, 0).build(), null);
     }
 }

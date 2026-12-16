@@ -21,6 +21,7 @@
 		"sccore.client.MixinLivingEntityRenderer",
 		"sccore.client.MixinAgeableListModel",
 		"sccore.client.MixinPlayerModel",
+		"yes_steve_model.client.MixinRenderUtil",
 		"yes_steve_model.client.MixinPlayerAnimatableCapability",
 		"yes_steve_model.client.MixinGeoModelState",
 		"yes_steve_model.client.MixinGeoReplacedEntityRenderer"

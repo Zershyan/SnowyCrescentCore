@@ -30,15 +30,24 @@ final class FirstPersonChecks {
         var root = LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE, false), 64, 64).bakeRoot();
         var model = new PlayerModel<>(root, false);
         var pose = new AnimationPose();
-        var animation = new VanillaAnimation(model, pose, true);
+        var animation = new VanillaAnimation(model, pose, VanillaAnimation.Parts.NO_HEAD);
         var stack = new PoseStack();
         stack.mulPose(new Quaternionf().rotationY(Mth.PI));
         stack.scale(-0.9375f, -0.9375f, 0.9375f);
         stack.translate(0, -1.501f, 0);
         var base = new Matrix4f(stack.last().pose());
-        var eye = HeadCameraTransform.eye(base);
+        var eye = HeadCameraTransform.eye(base, 0);
         near(eye.y, 1.61959);
         near(eye.z, 0.234375);
+        for (int degrees : new int[]{-90, -45, 45, 70, 86, 90}) {
+            float pitch = degrees * Mth.DEG_TO_RAD;
+            var pitched = new Matrix4f(base).rotateX(pitch);
+            var looking = HeadCameraTransform.eye(pitched, pitch);
+            near(looking.y, eye.y);
+            near(looking.x, eye.x);
+            if (degrees < 0) near(looking.z, eye.z);
+            else check(looking.z > eye.z && looking.z < 0.3f, "低头眼位应避开衣领且不超过玩家前缘");
+        }
         var mouse = new Quaternionf().rotationYXZ(Mth.PI - 0.4f, -0.2f, -0.1f);
         near(Math.abs(HeadCameraTransform.rotation(base, base, mouse).dot(mouse)), 1);
 
@@ -54,6 +63,8 @@ final class FirstPersonChecks {
                 .rotateX(45 * Mth.DEG_TO_RAD).translate(0, -0.375f, 0).rotateY(-25 * Mth.DEG_TO_RAD)
                 .translate(0.125f, -0.375f, 0).rotateY(0.4f);
         check(actual.equals(expected, 1e-5f), "头部没有复用根、腰、胸与稀疏头部通道");
+        float pitch = pose.resolve(HEAD, PITCH, model.head.xRot);
+        near(HeadCameraTransform.eye(actual, pitch).distance(HeadCameraTransform.eye(expected, 0)), 0);
         near(model.head.xRot, 0.2);
         check(!model.head.visible && VanillaAnimation.current() == null, "相机采样污染了渲染状态");
         var rotation = HeadCameraTransform.rotation(reference, actual, mouse);
@@ -67,13 +78,18 @@ final class FirstPersonChecks {
         var armorRoot = LayerDefinition.create(HumanoidArmorModel.createBodyLayer(new CubeDeformation(1)), 64, 32).bakeRoot();
         var armor = new HumanoidArmorModel<>(armorRoot);
         var pose = new AnimationPose();
-        var first = new VanillaAnimation(model, pose, true);
-        var third = new VanillaAnimation(model, pose, false);
-        check(vertices(first, model) == 6 * 24, "第一人称应只绘制躯干、腿和对应皮肤外层");
-        check(vertices(first, armor) == 3 * 24, "第一人称护甲包含头盔或手臂");
-        model.jacket.visible = false;
-        check(vertices(first, model) == 5 * 24, "未遵循皮肤设置");
+        var first = new VanillaAnimation(model, pose, VanillaAnimation.Parts.NO_HEAD);
+        var third = new VanillaAnimation(model, pose, VanillaAnimation.Parts.FULL);
+        var map = new VanillaAnimation(model, pose, VanillaAnimation.Parts.TORSO_AND_LEGS);
+        check(vertices(map, model) == 6 * 24 && vertices(map, armor) == 3 * 24, "读地图时不能重复绘制双臂和护臂");
+        check(vertices(first, model) == 10 * 24, "第一人称应绘出双臂、躯干、双腿和皮肤外层");
+        check(vertices(first, armor) == 5 * 24, "第一人称护甲应含护臂，不含头盔");
+        model.leftSleeve.visible = false;
+        check(vertices(first, model) == 9 * 24, "未遵循左袖皮肤设置");
         check(vertices(third, model) == 11 * 24 && vertices(third, armor) == 7 * 24, "第一人称污染第三人称");
+        pose.blend(AnimationClip.builder(4).key(LEFT_FOREARM, PITCH, 0, -60).key(RIGHT_HAND, ROLL, 0, 20).build(), 0, 1);
+        check(vertices(first, model) == 6 * 24 + 3 * 120, "双手动画应同步切分双臂和可见袖子");
+        check(vertices(first, armor) == 3 * 24 + 2 * 120, "护臂未随前臂和手腕变形");
         VanillaAnimation.withFrame(first, () -> {
             VanillaAnimation.withFrame(null, () -> check(VanillaAnimation.current() == null, "嵌套绘制继承了错误的姿态"));
             check(VanillaAnimation.current() == first, "嵌套绘制未恢复姿态");

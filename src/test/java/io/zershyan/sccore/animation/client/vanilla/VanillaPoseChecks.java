@@ -9,9 +9,12 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.world.entity.HumanoidArm;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 
 import static io.zershyan.sccore.animation.AnimationChecks.*;
@@ -38,7 +41,7 @@ final class VanillaPoseChecks {
         stack.translate(2, -0.5f, 1);
         stack.scale(-0.9375f, -0.9375f, 0.9375f);
         var pose = new AnimationPose();
-        var frame = new VanillaAnimation(model, pose, false);
+        var frame = new VanillaAnimation(model, pose, VanillaAnimation.Parts.FULL);
         var named = new HashMap<String, Matrix4f>();
         frame.collect(stack, (name, joint, matrix) -> {
             if (name != null) named.put(name, new Matrix4f(matrix));
@@ -62,6 +65,7 @@ final class VanillaPoseChecks {
         stack.popPose();
         stack.pushPose();
         VanillaRig.upperBody(stack, pose, true);
+        var handOffset = stack.last().pose().transformDirection(slim ? 0.5f / 16 : 0, 0, 0, new Vector3f());
         model.rightArm.translateAndRotate(stack);
         float center = slim ? -0.5f : -1;
         var segments = VanillaRig.segments(stack, pose, VanillaRig.Limb.ARM_R, center, -2);
@@ -74,11 +78,27 @@ final class VanillaPoseChecks {
         model.head.skipDraw = true;
         frame.collect(stack, (name, joint, matrix) -> check(joint != HEAD, "跳过绘制时仍提供头部"));
         model.head.skipDraw = false;
-        joints.clear();
-        new VanillaAnimation(model, pose, true).collect(stack, (name, joint, matrix) -> {
-            if (joint != null) joints.put(joint, new Matrix4f(matrix));
+        joints.remove(HEAD);
+        var first = new VanillaAnimation(model, pose, VanillaAnimation.Parts.NO_HEAD);
+        stack.pushPose();
+        check(first.hand(model, HumanoidArm.RIGHT, stack, slim), "未接管本地模型的持物变换");
+        var grip = stack.last().pose().translate(center / 16, 0.5f, 0);
+        check(grip.equals(wrist.translateLocal(handOffset), 1e-5f), "持物没有跟随肘和腕的变换");
+        stack.popPose();
+        first.collect(stack, (name, joint, matrix) -> {
+            if (joint != null) {
+                var expectedJoint = joints.remove(joint);
+                check(expectedJoint != null && expectedJoint.equals(matrix, 1e-6f), "第一人称关节与第三人称不一致：" + joint);
+            }
             check(!"ear".equals(name) && !"hat".equals(name), "第一人称泄漏头部子件");
         });
-        check(!joints.containsKey(HEAD) && !joints.containsKey(RIGHT_HAND) && joints.containsKey(LEFT_FOOT), "第一人称过滤异常");
+        check(joints.isEmpty(), "第一人称丢失关节：" + joints.keySet());
+
+        var mapJoints = EnumSet.noneOf(Joint.class);
+        new VanillaAnimation(model, pose, VanillaAnimation.Parts.TORSO_AND_LEGS).collect(stack, (name, joint, matrix) -> {
+            if (joint != null) mapJoints.add(joint);
+        });
+        check(mapJoints.equals(EnumSet.of(ROOT, WAIST, CHEST, LEFT_LEG, LEFT_SHIN, LEFT_FOOT, RIGHT_LEG, RIGHT_SHIN, RIGHT_FOOT)),
+                "读地图时应只保留躯干和双腿的挂点：" + mapJoints);
     }
 }

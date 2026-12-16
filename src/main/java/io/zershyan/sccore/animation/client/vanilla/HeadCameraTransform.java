@@ -7,9 +7,11 @@ import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 
 record HeadCameraTransform(float yaw, float pitch, float roll) {
-    static Vector3f eye(Matrix4fc head) {
-        // 眼位在头部正面，按原版玩家的模型缩放对齐站立眼高。
-        return head.transformPosition(0, -3.625f / 16, -4f / 16, new Vector3f());
+    static Vector3f eye(Matrix4fc head, float pitch) {
+        // 抵消绕颈部的俯仰位移；低头时最多前探一个模型像素，避开领口和肩甲。
+        float down = Math.max(0, (float) Math.sin(pitch));
+        var offset = new Vector3f(0, -3.625f / 16, -(4 + down * down) / 16).rotateX(-pitch);
+        return head.transformPosition(offset);
     }
 
     static Quaternionf rotation(Matrix4fc reference, Matrix4fc animated, Quaternionfc camera) {

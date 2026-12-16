@@ -9,7 +9,7 @@ public final class ClientConfig {
 
     static {
         var builder = new ModConfigSpec.Builder();
-        realFirstPerson = builder.comment("第一人称跟随头部动画，低头可见自己的身体。")
+        realFirstPerson = builder.comment("第一人称跟随头部动画，低头可见实时动作中的身体、双手和持物。")
                 .translation(SCCConfigLang.RealFirstPerson.key()).define(SCCConfigLang.RealFirstPerson.name(), true);
         SPEC = builder.build();
     }

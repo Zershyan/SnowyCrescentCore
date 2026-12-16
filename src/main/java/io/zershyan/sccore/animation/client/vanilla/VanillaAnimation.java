@@ -19,15 +19,17 @@ import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
 import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
 
 public final class VanillaAnimation {
+    enum Parts { FULL, NO_HEAD, TORSO_AND_LEGS }
+
     private static final ThreadLocal<VanillaAnimation> CURRENT = new ThreadLocal<>();
     private final PlayerModel<?> player;
     private final JointPose pose;
-    private final boolean firstPerson;
+    private final Parts parts;
 
-    VanillaAnimation(PlayerModel<?> player, JointPose pose, boolean firstPerson) {
+    VanillaAnimation(PlayerModel<?> player, JointPose pose, Parts parts) {
         this.player = player;
         this.pose = pose;
-        this.firstPerson = firstPerson;
+        this.parts = parts;
     }
 
     public static @Nullable VanillaAnimation current() {
@@ -36,7 +38,7 @@ public final class VanillaAnimation {
 
     public static void render(@Nullable AbstractClientPlayer actor, @Nullable PlayerModel<?> model, float partial, Runnable draw) {
         var sampled = actor != null && model != null ? AnimationClient.sample(actor, partial) : null;
-        withFrame(sampled == null || model == null ? null : new VanillaAnimation(model, sampled, false), draw);
+        withFrame(sampled == null || model == null ? null : new VanillaAnimation(model, sampled, Parts.FULL), draw);
     }
 
     static void withFrame(@Nullable VanillaAnimation frame, Runnable draw) {
@@ -123,12 +125,12 @@ public final class VanillaAnimation {
     }
 
     private void visit(HumanoidModel<?> model, PoseStack stack, PartVisitor visitor) {
-        if (!firstPerson) {
+        if (parts == Parts.FULL) {
             part(stack, visitor, "head", model.head, null);
             part(stack, visitor, "hat", model.hat, null);
         }
         part(stack, visitor, "body", model.body, Limb.BODY);
-        if (!firstPerson) {
+        if (parts != Parts.TORSO_AND_LEGS) {
             part(stack, visitor, "left_arm", model.leftArm, Limb.ARM_L);
             part(stack, visitor, "right_arm", model.rightArm, Limb.ARM_R);
         }
@@ -136,7 +138,7 @@ public final class VanillaAnimation {
         part(stack, visitor, "right_leg", model.rightLeg, Limb.LEG_R);
         if (model != player) return;
         part(stack, visitor, "jacket", player.jacket, Limb.BODY);
-        if (!firstPerson) {
+        if (parts != Parts.TORSO_AND_LEGS) {
             part(stack, visitor, "left_sleeve", player.leftSleeve, Limb.ARM_L);
             part(stack, visitor, "right_sleeve", player.rightSleeve, Limb.ARM_R);
         }

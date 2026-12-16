@@ -34,7 +34,7 @@ public final class VanillaPose implements VanillaAnimation.PartVisitor {
     public static void capture(AbstractClientPlayer player, PlayerModel<?> model, PoseStack stack, int light,
                                @Nullable VanillaAnimation animation) {
         PlayerPoseFrames.capture(player, stack, light, PlayerPose.Backend.VANILLA, sink -> {
-            var frame = animation == null ? new VanillaAnimation(model, REST, false) : animation;
+            var frame = animation == null ? new VanillaAnimation(model, REST, VanillaAnimation.Parts.FULL) : animation;
             frame.collect(stack, sink);
         });
     }
