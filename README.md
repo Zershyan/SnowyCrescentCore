@@ -33,7 +33,22 @@ animations.play(layer, SCCore.id("waltz_lady"), 200, 10, 1.0f, 1.0f);
 
 播放参数依次为图层、动作 ID、持续游戏 tick（`-1` 常驻）、优先级、速率、权重。服务端写入会同步给玩家和追踪者；客户端只能写本地层。同名层服务端优先，不同层按优先级再按层 ID 升序混合，CG 最后覆盖。每端每名玩家最多 16 层。单个 JSON 不超过 512 KiB、8192 个关键帧，时长为 1–72000 tick。
 
-开发环境开启示例后用 `/scc_animation @s stretch` 验证关节，用 `/scc_animation @s stop` 停止。`animationTest` 运行离线回归；`runClient2 -PsccoreWithYsm` 启用指定的 YSM 3.0 移植版，不加该参数时默认使用原版。YSM 2.x、旧动画 API、旧资源格式和旧骑乘等玩法不再提供。
+开发环境开启示例后用 `/scc_animation @s stretch` 验证关节，用 `/scc_animation @s stop` 停止。`animationTest` 运行离线回归；`runClient2 -PsccoreWithYsm` 启用指定的 YSM 3.0 移植版，不加该参数时默认使用原版。不支持 YSM 2.x。
+
+##### 从 Player Animator 迁移动作
+
+使用 Node.js 18+ 运行 [tools/convert-pa.cjs](tools/convert-pa.cjs)，无需安装 npm 包。输入是含 `emote.moves` 的 PA 动画 JSON，不是存档、二进制动作或 Bedrock 动画。示例中的 `example` 换成自己的命名空间：
+
+```sh
+node tools/convert-pa.cjs wave.json assets/example/sccore/animations/wave.json
+node tools/convert-pa.cjs assets/example/player_animations assets/example/sccore/animations
+```
+
+- 目录模式递归保留相对路径。脚本不覆盖已有文件，单个文件失败会继续处理其余文件，最终返回非零退出码。用原文件名保留动作 ID，如 `example:wave`。
+- 转换全身、躯干、头和四肢的位移与旋转，将四肢 `bend` 转为肘膝的 `pitch`。`degrees` 默认为 `false`（弧度），`endTick` 决定时长，循环读取 `isLoop` 和 `returnTick`。默认从零姿态进入；要衔接上一个动作（如躺下后翻身），在命令末尾加 `--hold-first`。
+- 支持 `LINEAR`、`STEP` / `CONSTANT`、`EASEINOUTQUAD`。非零 `turn`、非零弯曲轴及不支持的缓动或关节会报错，不会静默改成线性。`beginTick` 和 `stopTick` 的播放控制需由调用端处理。
+
+**升级说明**：客户端和服务端请一起升级到同一 SCCore 构建。旧 API、骑乘合演、碰撞箱与移动修正、第一人称镜头跟随及默认切换第三人称不再提供。脚本只转换动作资源，不迁移旧存档中的动画附件或骑乘实体。新版保存后这些数据可能丢失；如需回退，升级前请停服备份整个世界并在副本上升级，回退时恢复原世界和旧模组组合，仅换回旧 JAR 不能恢复已丢失的数据。
 
 ### How to implementation?
 
