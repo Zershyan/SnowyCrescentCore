@@ -8,6 +8,7 @@ import io.zershyan.sccore.cinematics.server.CinematicServer;
 import io.zershyan.sccore.compat.SCCCompatFactory;
 import io.zershyan.sccore.datagen.DataGeneratorHandler;
 import io.zershyan.sccore.example.animation.ExampleAnimations;
+import io.zershyan.sccore.example.animation.ExampleAttachmentHandler;
 import io.zershyan.sccore.example.message_queue.ExampleMessageQueues;
 import io.zershyan.sccore.example.patchouli.ExamplePatchouli;
 import io.zershyan.sccore.registry.AnimationAttachments;
@@ -53,6 +54,7 @@ public class SCCore {
             ExampleAnimations.doRegister(neoEventBus, modEventBus);
             ExampleMessageQueues.doRegister(neoEventBus, modEventBus);
             if (dist.isClient()) {
+                ExampleAttachmentHandler.doRegister(neoEventBus);
                 ExampleMessageQueues.doRegisterClient(neoEventBus);
             }
         }

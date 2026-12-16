@@ -1,6 +1,7 @@
 package io.zershyan.sccore.animation;
 
 import io.netty.buffer.Unpooled;
+import io.zershyan.sccore.animation.client.PoseChecks;
 import io.zershyan.sccore.animation.client.vanilla.VanillaChecks;
 import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.animation.AnimationJson;
@@ -23,9 +24,10 @@ public final class AnimationChecks {
         formats();
         layers();
         AnimationTrackChecks.run();
+        PoseChecks.run();
         VanillaChecks.run();
         YsmChecks.run();
-        System.out.println("动画格式、资源、时间轴、位移、镜头、网络、原版模型和 YSM 骨骼验证通过");
+        System.out.println("动画格式、资源、时间轴、位移、镜头、网络、挂点、原版模型和 YSM 骨骼验证通过");
     }
 
     public static void check(boolean condition, String message) {

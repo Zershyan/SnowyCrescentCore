@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.animation.client.vanilla.VanillaAnimation;
+import io.zershyan.sccore.animation.client.vanilla.VanillaPose;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -38,5 +39,13 @@ public abstract class MixinLivingEntityRenderer {
                              int light, CallbackInfo ci) {
         var frame = VanillaAnimation.current();
         if (frame != null) frame.root(stack);
+    }
+
+    @Inject(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V"))
+    private void sccore$playerPose(LivingEntity entity, float yaw, float partial, PoseStack stack, MultiBufferSource buffers,
+                                  int light, CallbackInfo ci) {
+        if (entity instanceof AbstractClientPlayer player && model instanceof PlayerModel<?> body && !body.young) {
+            VanillaPose.capture(player, body, stack, light, VanillaAnimation.current());
+        }
     }
 }

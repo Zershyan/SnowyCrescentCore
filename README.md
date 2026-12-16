@@ -69,6 +69,47 @@ animations.play(layer, ResourceLocation.parse("example:stride"), 40);
 - **播放控制**：每类控制轨独立选取排序最后的非零权重层，不混合位移或镜头。位移循环累计每圈净变化，镜头循环回到 `loop_from`。非循环动作到达末帧后仍占用控制权，直到播放期满、同层替换、`stop(layer)` 或 `clear()`；`-1` 需主动结束。结束保留实际落点并恢复视角。遇到外部传送、换维、死亡或 CG 接管时中断移动动作。CG 和预览的镜头优先于动作镜头。
 - **Java 注册**：用 `AnimationClip.builder(duration).movement(MovementChannel.Z, 0, 0).movement(MovementChannel.Z, 40, 3).camera(CameraChannel.Z, 0, -4).build()` 构造（枚举在 `AnimationClip` 内）。服务端在游戏总线 `RegisterAnimationMovementsEvent` 注册位移，客户端在模组总线 `RegisterAnimationsEvent` 注册镜头和关节；两端均调用 `event.register(id, clip)`。开发环境开启示例后，使用权限等级 2 的命令 `/scc_animation @s stride` 可体验 60 tick 的前进、转身和运镜，可用 `/scc_animation @s stop` 提前停止。
 
+##### 查询骨骼与绘制独立挂饰（仅客户端）
+
+使用 `io.zershyan.sccore.api.animation.client` 下的类型即可，不用依赖 YSM，也不用注册 `RenderLayer`。`SCCoreApi.playerPose(player)` 返回本帧实际绘出的姿态，包含原生动作、SCCore 图层、父骨骼和模型缩放。没有播放 SCCore 动作时也可以查询。
+
+```java
+// 在 RenderPlayerPoseEvent 或世界渲染的 AFTER_ENTITIES 阶段查询。
+Optional<Vec3> neck = SCCoreApi.playerPose(player)
+        .flatMap(pose -> pose.bone("Neck"))
+        .map(BoneTransform::position);
+```
+
+- `pose.boneNames()` 列出可用的实际名称，`bone(name)` 区分大小写。`Neck` 不是保留名；原版没有这根骨骼，其他模型也未必有。`pose.joint(AnimationClip.Joint.HEAD)` 查询跨模型的头部支点，不等同于 `Neck`。原版的肘、腕、膝、脚等分段关节用 `joint` 查询。
+- `position()` 是双精度世界坐标。`point(local)` 变换一个点，`direction(local)` 保留旋转及缩放但不平移；`matrix()` 和 `relativeTo(origin)` 分别返回世界矩阵和相对矩阵的副本。挂点局部坐标沿用原版模型轴：**左、下、后**，长度用方块；`offsetPixels` 用模型像素，16 像素为 1 个局部方块。`transform` 右乘局部矩阵，可以一次指定偏移、旋转和缩放。
+
+在客户端游戏总线监听 `RenderPlayerPoseEvent`，`event.render` 会传入已经对齐挂点的独立 `PoseStack`，缺骨时跳过。挂点定义可复用，缓冲区仅限本次回调使用：
+
+```java
+private static final AttachmentPoint EARS = AttachmentPoint.bone("CatEars")
+        .orElse(AttachmentPoint.joint(AnimationClip.Joint.HEAD).offsetPixels(0, -8, 0));
+
+public static void doRegister(IEventBus gameBus) {
+    gameBus.addListener((RenderPlayerPoseEvent event) ->
+            event.render(EARS, stack -> drawEars(stack, event.buffers(), event.light())));
+}
+```
+
+如果已有独立绘制流程，可直接用自己的栈。以下在 `RenderLevelStageEvent.Stage.AFTER_ENTITIES` 中执行；需要包含真实第一人称身体时用 `EventPriority.LOWEST`，或直接订阅上面的挂点事件。
+
+```java
+var stack = event.getPoseStack();
+var origin = event.getCamera().getPosition();
+SCCoreApi.playerPose(player).flatMap(EARS::resolve).ifPresent(ears ->
+        ears.render(stack, origin, () -> drawEars(stack, buffers, light)));
+```
+
+`render` 自动压栈、应用完整变换和法线、在退出时恢复。自行管理栈时改用 `apply(stack, origin)`。若栈已平移到玩家脚下，`origin` 传**该次平移对应的插值世界位置**，而非相机位置；不要再次叠加玩家朝向、身体缩放或头部旋转。
+
+查询仅在渲染线程、本次世界绘制且该玩家本体画完后有效。未绘出、隐身、旁观、界面预览或帧外查询返回空，不补用上一帧；真实第一人称只提供绘出的躯干和腿部关节。缺失、重名或矩阵不可用时返回空，可用 `orElse` 明确指定备选挂点。快照不会随下一帧自动更新，不用于服务端碰撞或伤害判定。
+
+开发环境开启示例后，主手拿线，切到第三人称，执行 `/scc_animation @s stretch` 即可查看猫耳。完整绘制和不同模型偏移见 [ExampleAttachmentHandler.java](src/main/java/io/zershyan/sccore/example/animation/ExampleAttachmentHandler.java)。
+
 ##### 从 Player Animator 迁移动作
 
 使用 Node.js 18+ 运行 [tools/convert-pa.cjs](tools/convert-pa.cjs)，无需安装 npm 包。输入是含 `emote.moves` 的 PA 动画 JSON，不是存档、二进制动作或 Bedrock 动画。示例中的 `example` 换成自己的命名空间：
@@ -82,7 +123,7 @@ node tools/convert-pa.cjs assets/example/player_animations assets/example/sccore
 - 转换全身、躯干、头和四肢的位移与旋转，将四肢 `bend` 转为肘膝的 `pitch`。`degrees` 默认为 `false`（弧度），`endTick` 决定时长，循环读取 `isLoop` 和 `returnTick`。默认从零姿态进入；要衔接上一个动作（如躺下后翻身），在命令末尾加 `--hold-first`。
 - 支持 `LINEAR`、`STEP` / `CONSTANT`、`EASEINOUTQUAD`。非零 `turn`、非零弯曲轴及不支持的缓动或关节会报错，不会静默改成线性。`beginTick` 和 `stopTick` 的播放控制需由调用端处理。
 
-**升级说明**：客户端和服务端请一起升级到同一 SCCore 构建。旧 API、骑乘合演、碰撞箱与移动修正、第一人称镜头跟随及默认切换第三人称不再提供。脚本只转换动作资源，不迁移旧存档中的动画附件或骑乘实体。新版保存后这些数据可能丢失；如需回退，升级前请停服备份整个世界并在副本上升级，回退时恢复原世界和旧模组组合，仅换回旧 JAR 不能恢复已丢失的数据。
+**升级说明**：客户端和服务端请一起升级到同一 SCCore 构建。旧 API、骑乘合演、碰撞箱与移动修正以及默认切换第三人称不再提供。真实第一人称由客户端配置控制；CG、动作运镜、真实第一人称按此顺序接管相机。脚本只转换动作资源，不迁移旧存档中的动画附件或骑乘实体。新版保存后这些数据可能丢失；如需回退，升级前请停服备份整个世界并在副本上升级，回退时恢复原世界和旧模组组合，仅换回旧 JAR 不能恢复已丢失的数据。
 
 ### How to implementation?
 

@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -44,30 +45,38 @@ public final class YsmRig {
     YsmRig(Iterable<AnimatedGeoBone> modelBones) {
         AnimatedGeoBone root = null;
         for (var bone : modelBones) {
-            String name = bone.getName().toLowerCase(Locale.ROOT).replace("_", "");
+            String name = normalized(bone.getName());
             if (name.equals("root")) root = bone;
-            Joint joint = switch (name) {
-                case "allbody" -> ROOT;
-                case "upbody" -> WAIST;
-                case "upperbody" -> CHEST;
-                case "head" -> HEAD;
-                case "leftarm" -> LEFT_ARM;
-                case "rightarm" -> RIGHT_ARM;
-                case "leftforearm" -> LEFT_FOREARM;
-                case "rightforearm" -> RIGHT_FOREARM;
-                case "lefthand" -> LEFT_HAND;
-                case "righthand" -> RIGHT_HAND;
-                case "leftleg" -> LEFT_LEG;
-                case "rightleg" -> RIGHT_LEG;
-                case "leftlowerleg", "leftshin" -> LEFT_SHIN;
-                case "rightlowerleg", "rightshin" -> RIGHT_SHIN;
-                case "leftfoot" -> LEFT_FOOT;
-                case "rightfoot" -> RIGHT_FOOT;
-                default -> null;
-            };
+            Joint joint = joint(name);
             if (joint != null) bones.putIfAbsent(joint, bone);
         }
         if (root != null) bones.putIfAbsent(ROOT, root);
+    }
+
+    static String normalized(String name) {
+        return name.toLowerCase(Locale.ROOT).replace("_", "");
+    }
+
+    static @Nullable Joint joint(String name) {
+        return switch (name) {
+            case "allbody" -> ROOT;
+            case "upbody" -> WAIST;
+            case "upperbody" -> CHEST;
+            case "head" -> HEAD;
+            case "leftarm" -> LEFT_ARM;
+            case "rightarm" -> RIGHT_ARM;
+            case "leftforearm" -> LEFT_FOREARM;
+            case "rightforearm" -> RIGHT_FOREARM;
+            case "lefthand" -> LEFT_HAND;
+            case "righthand" -> RIGHT_HAND;
+            case "leftleg" -> LEFT_LEG;
+            case "rightleg" -> RIGHT_LEG;
+            case "leftlowerleg", "leftshin" -> LEFT_SHIN;
+            case "rightlowerleg", "rightshin" -> RIGHT_SHIN;
+            case "leftfoot" -> LEFT_FOOT;
+            case "rightfoot" -> RIGHT_FOOT;
+            default -> null;
+        };
     }
 
     // 世界绘制会复用并行预取的姿态。在提交前采样，工作线程只读取该模型的快照。

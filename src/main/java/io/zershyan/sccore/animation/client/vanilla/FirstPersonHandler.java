@@ -1,6 +1,7 @@
 package io.zershyan.sccore.animation.client.vanilla;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.zershyan.sccore.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.cinematics.client.CinematicClientHandler;
 import io.zershyan.sccore.compat.SCCCompatFactory;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmRig;
@@ -94,6 +95,9 @@ public final class FirstPersonHandler {
             return;
         }
         if (player.isInvisible() || SCCCompatFactory.YSM.testLoadedAndCall(() -> YsmRig.replacesLocalPlayer(player), false)) return;
-        renderer.drawBody(player, camera, event.getPoseStack(), minecraft.renderBuffers().bufferSource());
+        var buffers = minecraft.renderBuffers().bufferSource();
+        var stack = event.getPoseStack();
+        PlayerPoseFrames.render(player, camera, stack, buffers, camera.getPartialTickTime(),
+                () -> renderer.drawBody(player, camera, stack, buffers));
     }
 }

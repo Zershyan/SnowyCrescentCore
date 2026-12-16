@@ -3,6 +3,7 @@ package io.zershyan.sccore.animation.client.vanilla;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.zershyan.sccore.animation.client.AnimationClient;
+import io.zershyan.sccore.animation.client.PlayerPoseFrames.BoneSink;
 import io.zershyan.sccore.animation.client.vanilla.VanillaRig.Limb;
 import io.zershyan.sccore.api.animation.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.JointPose;
@@ -65,27 +66,17 @@ public final class VanillaAnimation {
 
     public boolean draw(HumanoidModel<?> model, PoseStack stack, VertexConsumer out, int light, int overlay, int color) {
         if (model != player && !(model instanceof HumanoidArmorModel<?>)) return false;
-        var pass = new Pass(stack, out, light, overlay, color);
-        if (!firstPerson) {
-            pass.head(model.head);
-            pass.head(model.hat);
-        }
-        pass.part(model.body, Limb.BODY);
-        if (!firstPerson) {
-            pass.part(model.leftArm, Limb.ARM_L);
-            pass.part(model.rightArm, Limb.ARM_R);
-        }
-        pass.part(model.leftLeg, Limb.LEG_L);
-        pass.part(model.rightLeg, Limb.LEG_R);
-        if (model == player) {
-            pass.part(player.jacket, Limb.BODY);
-            if (!firstPerson) {
-                pass.part(player.leftSleeve, Limb.ARM_L);
-                pass.part(player.rightSleeve, Limb.ARM_R);
+        visit(model, stack, (name, part, limb) -> {
+            if (limb != null && !part.skipDraw && (pose.has(limb.middle) || pose.has(limb.end))) {
+                var mesh = SegmentedMesh.of(part, limb == Limb.BODY);
+                if (!mesh.vertices().isEmpty()) {
+                    part.translateAndRotate(stack);
+                    mesh.draw(limb, pose, stack, out, light, overlay, color);
+                    return;
+                }
             }
-            pass.part(player.leftPants, Limb.LEG_L);
-            pass.part(player.rightPants, Limb.LEG_R);
-        }
+            part.render(stack, out, light, overlay, color);
+        });
         return true;
     }
 
@@ -120,56 +111,52 @@ public final class VanillaAnimation {
         }
     }
 
-    private final class Pass {
-        private final PoseStack stack;
-        private final VertexConsumer out;
-        private final int light, overlay, color;
+    @FunctionalInterface
+    interface PartVisitor {
+        void visit(String name, ModelPart part, @Nullable Limb limb);
+    }
 
-        private Pass(PoseStack stack, VertexConsumer out, int light, int overlay, int color) {
-            this.stack = stack;
-            this.out = out;
-            this.light = light;
-            this.overlay = overlay;
-            this.color = color;
+    void collect(PoseStack stack, BoneSink sink) {
+        var snapshot = new VanillaPose(player, pose, stack, sink);
+        snapshot.pivot(ROOT, 0, VanillaRig.HIP);
+        visit(player, stack, snapshot);
+    }
+
+    private void visit(HumanoidModel<?> model, PoseStack stack, PartVisitor visitor) {
+        if (!firstPerson) {
+            part(stack, visitor, "head", model.head, null);
+            part(stack, visitor, "hat", model.hat, null);
         }
-
-        void head(ModelPart part) {
-            if (!part.visible) return;
-            stack.pushPose();
-            try {
-                VanillaRig.upperBody(stack, pose, true);
-                transform(part, HEAD, stack, () -> part.render(stack, out, light, overlay, color));
-            } finally {
-                stack.popPose();
-            }
+        part(stack, visitor, "body", model.body, Limb.BODY);
+        if (!firstPerson) {
+            part(stack, visitor, "left_arm", model.leftArm, Limb.ARM_L);
+            part(stack, visitor, "right_arm", model.rightArm, Limb.ARM_R);
         }
-
-        void part(ModelPart part, Limb limb) {
-            if (!part.visible) return;
-            stack.pushPose();
-            try {
-                if (limb == Limb.BODY) {
-                    VanillaRig.upperBody(stack, pose, false);
-                    segment(part, limb);
-                } else {
-                    if (limb == Limb.ARM_L || limb == Limb.ARM_R) VanillaRig.upperBody(stack, pose, true);
-                    transform(part, limb.base, stack, () -> segment(part, limb));
-                }
-            } finally {
-                stack.popPose();
-            }
+        part(stack, visitor, "left_leg", model.leftLeg, Limb.LEG_L);
+        part(stack, visitor, "right_leg", model.rightLeg, Limb.LEG_R);
+        if (model != player) return;
+        part(stack, visitor, "jacket", player.jacket, Limb.BODY);
+        if (!firstPerson) {
+            part(stack, visitor, "left_sleeve", player.leftSleeve, Limb.ARM_L);
+            part(stack, visitor, "right_sleeve", player.rightSleeve, Limb.ARM_R);
         }
+        part(stack, visitor, "left_pants", player.leftPants, Limb.LEG_L);
+        part(stack, visitor, "right_pants", player.rightPants, Limb.LEG_R);
+    }
 
-        private void segment(ModelPart part, Limb limb) {
-            if (!part.skipDraw && (pose.has(limb.middle) || pose.has(limb.end))) {
-                var mesh = SegmentedMesh.of(part, limb == Limb.BODY);
-                if (!mesh.vertices().isEmpty()) {
-                    part.translateAndRotate(stack);
-                    mesh.draw(limb, pose, stack, out, light, overlay, color);
-                    return;
-                }
+    private void part(PoseStack stack, PartVisitor visitor, String name, ModelPart part, @Nullable Limb limb) {
+        if (!part.visible) return;
+        stack.pushPose();
+        try {
+            if (limb == Limb.BODY) {
+                VanillaRig.upperBody(stack, pose, false);
+                visitor.visit(name, part, limb);
+            } else {
+                if (limb == null || limb == Limb.ARM_L || limb == Limb.ARM_R) VanillaRig.upperBody(stack, pose, true);
+                transform(part, limb == null ? HEAD : limb.base, stack, () -> visitor.visit(name, part, limb));
             }
-            part.render(stack, out, light, overlay, color);
+        } finally {
+            stack.popPose();
         }
     }
 }

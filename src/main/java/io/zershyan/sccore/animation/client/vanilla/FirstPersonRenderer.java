@@ -125,6 +125,7 @@ final class FirstPersonRenderer extends PlayerRenderer {
             stack.mulPose(body.last().pose());
             var vertices = buffers.getBuffer(model.renderType(getTextureLocation(player)));
             int light = getPackedLightCoords(player, camera.getPartialTickTime());
+            VanillaPose.capture(player, model, stack, light, animation);
             animation.draw(model, stack, vertices, light, getOverlayCoords(player, 0), -1);
             if (hasStandardArmor(player)) {
                 float partial = camera.getPartialTickTime();

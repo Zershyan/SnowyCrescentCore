@@ -1,6 +1,8 @@
 package io.zershyan.sccore.api;
 
+import io.zershyan.sccore.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.api.animation.AnimationPlayer;
+import io.zershyan.sccore.api.animation.client.PlayerPose;
 import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.message_queue.MessageQueue;
 import io.zershyan.sccore.cinematics.server.CinematicServer;
@@ -25,6 +27,12 @@ import java.util.function.Supplier;
 public class SCCoreApi {
     public static AnimationPlayer animations(Player player) {
         return new AnimationPlayer(player);
+    }
+
+    /** 仅在客户端世界绘制期间查询；本帧尚未画出的玩家返回空。 */
+    @OnlyIn(Dist.CLIENT)
+    public static Optional<PlayerPose> playerPose(Player player) {
+        return PlayerPoseFrames.current(player);
     }
 
     public static CinematicApi cinematics(MinecraftServer server) {
