@@ -1,6 +1,7 @@
 package io.zershyan.sccore;
 
 
+import io.zershyan.sccore.animation.AnimationGameTests;
 import io.zershyan.sccore.cinematics.server.CinematicCommands;
 import io.zershyan.sccore.cinematics.server.CinematicGameTests;
 import io.zershyan.sccore.cinematics.server.CinematicServer;
@@ -42,6 +43,7 @@ public class SCCore {
         CinematicCommands.doRegister(neoEventBus);
         CinematicGameTests.doRegister(modEventBus);
         DataGeneratorHandler.doRegister(modEventBus);
+        AnimationGameTests.doRegister(modEventBus, neoEventBus);
         AnimationAttachments.doRegister(modEventBus, neoEventBus);
         SCCCompatFactory.register(neoEventBus, modEventBus);
 

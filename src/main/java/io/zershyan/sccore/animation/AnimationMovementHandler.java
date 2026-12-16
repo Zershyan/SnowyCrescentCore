@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -134,18 +135,31 @@ public final class AnimationMovementHandler {
         if (delta.lengthSqr() > 0) player.move(MoverType.SELF, delta);
         if (handler.active.get(player) != control) return;
         var moved = player.position().subtract(from);
-        if (delta.y == 0 && delta.horizontalDistanceSqr() > 0) {
-            boolean grounded = !player.level().noCollision(player, player.getBoundingBox().move(0, -1e-5, 0));
-            player.setOnGroundWithMovement(grounded, moved);
-        }
-        player.setKnownMovement(moved);
         if (moved.lengthSqr() > 0) {
-            player.serverLevel().getChunkSource().move(player);
+            if (player.isAddedToLevel()) player.serverLevel().getChunkSource().move(player);
             player.connection.resetPosition();
         }
+        checkFall(player, moved);
+        if (handler.active.get(player) != control) return;
+        if (!canMove(player)) {
+            handler.cancel(player, false);
+            return;
+        }
+        player.setKnownMovement(moved);
         var updated = new Control(control.timeline, control.origins, now);
         handler.active.put(player, updated);
         sync(player, updated);
+    }
+
+    private static void checkFall(ServerPlayer player, Vec3 moved) {
+        var box = player.getBoundingBox();
+        var feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ);
+        boolean grounded = moved.y <= 0 && player.level().findSupportingBlock(player, feet).isPresent();
+        player.setOnGroundWithMovement(grounded, moved);
+        // 原版着地分支只结算已有坠距。先累计轨道最后一段的实际下降，再触发一次落地。
+        if (grounded && moved.y < 0) player.doCheckFallDamage(0, moved.y, 0, false);
+        player.doCheckFallDamage(moved.x, grounded ? 0 : moved.y, moved.z, grounded);
+        if (moved.y > 0) player.resetFallDistance();
     }
 
     private static boolean canReach(ServerPlayer player, Vec3 delta) {
