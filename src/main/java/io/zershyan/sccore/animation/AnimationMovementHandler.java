@@ -40,7 +40,17 @@ public final class AnimationMovementHandler {
 
     private record Facing(float yaw, float pitch) {}
 
-    private record Control(AnimationTimeline timeline, Map<Playback, Facing> origins, long tick) {
+    private static final class Control {
+        private final AnimationTimeline timeline;
+        private Map<Playback, Facing> origins;
+        private long tick;
+
+        Control(AnimationTimeline timeline, Map<Playback, Facing> origins, long tick) {
+            this.timeline = timeline;
+            this.origins = origins;
+            this.tick = tick;
+        }
+
         Facing facing() {
             return origins.get(timeline.playback());
         }
@@ -102,9 +112,14 @@ public final class AnimationMovementHandler {
                 origins.put(playback, previous == null ? facing : previous.origins.getOrDefault(playback, facing));
             }
             boolean continuing = previous != null && previous.timeline.playback() == next.playback();
+            if (continuing && previous.timeline.clip() == next.clip()) {
+                // 其他层变化不打断正在执行的移动，也不能丢掉新增层的起始朝向。
+                previous.origins = origins;
+                return;
+            }
             var control = new Control(next, origins, continuing ? previous.tick : now);
             handler.active.put(player, control);
-            if (!continuing || previous.timeline.clip() != next.clip()) sync(player, control);
+            sync(player, control);
         }
     }
 
@@ -131,6 +146,8 @@ public final class AnimationMovementHandler {
             handler.cancel(player, true);
             return;
         }
+        // 移动和落地均可触发回调，先消费本步，避免重入时再次积分。
+        control.tick = now;
         var from = player.position();
         if (delta.lengthSqr() > 0) player.move(MoverType.SELF, delta);
         if (handler.active.get(player) != control) return;
@@ -146,9 +163,7 @@ public final class AnimationMovementHandler {
             return;
         }
         player.setKnownMovement(moved);
-        var updated = new Control(control.timeline, control.origins, now);
-        handler.active.put(player, updated);
-        sync(player, updated);
+        sync(player, control);
     }
 
     private static void checkFall(ServerPlayer player, Vec3 moved) {
