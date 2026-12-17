@@ -1,4 +1,6 @@
-// 1.21.1	2026-12-16T21:15:32.7188015	SCCore Cinematics
+// 1.21.1	2026-12-17T13:35:23.3913877	SCCore Cinematics
+013a7d9b158011fbd02664ddfcfaef9c3210da6e assets/sccore/sccore/animations/example/partner_squat.json
+675fa0ad5989fb298a24e8242153b606d8ba3a95 data/sccore/cinematics/example/partner_squats.json
 a58f5647fd011082807d661d22a4ad0619fcffb8 data/sccore/cinematics/example_hall.json
 f2200075f0d515fc5575593313d227acacf52508 data/sccore/cinematics/example_stage.json
 2c03215473152eb4b5501e93f3675d469ec33434b932ae3f32e11ff12d435c7f data/sccore/structure/cinematics_test.nbt

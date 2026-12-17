@@ -13,9 +13,9 @@ import io.zershyan.sccore.cinematics.CinematicEditorIds;
 import io.zershyan.sccore.cinematics.CinematicEditorTimeline;
 import io.zershyan.sccore.cinematics.CinematicEditorTimeline.Lane;
 import io.zershyan.sccore.cinematics.CinematicEditorTimeline.Ref;
-import io.zershyan.sccore.cinematics.CinematicSample;
 import io.zershyan.sccore.cinematics.CinematicSampler;
 import io.zershyan.sccore.cinematics.CinematicVisuals;
+import io.zershyan.sccore.example.cinematics.ExampleCinematics;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Code;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets.Result;
@@ -60,14 +60,14 @@ public final class CinematicEditorGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void editorDocuments(GameTestHelper test) throws IOException {
-        for (var scene : List.of(CinematicSample.hall(), CinematicSample.stage())) {
+        for (var scene : List.of(ExampleCinematics.hall(), ExampleCinematics.stage())) {
             var draft = new CinematicEditorDraft(SCCore.id("roundtrip"), "", "", scene);
             test.assertValueEqual(CinematicEditorDraft.decode(draft.export()), scene, "标准 JSON 保留原版格式与全场轨道");
         }
         rejectsDocument(test, "{\"duration_ticks\":}".getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, new byte[]{(byte) 0xc3, 0x28});
         rejectsDocument(test, new byte[CinematicCodecs.MAX_JSON_BYTES + 1]);
-        var json = CinematicSceneJson.fromScene(CinematicSample.stage()).json().toString();
+        var json = CinematicSceneJson.fromScene(ExampleCinematics.stage()).json().toString();
         rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":3").getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1.5").getBytes(StandardCharsets.UTF_8));
         rejectsDocument(test, json.replace("\"format_version\":1", "\"format_version\":1,\"format_version\":1").getBytes(StandardCharsets.UTF_8));
@@ -118,7 +118,7 @@ public final class CinematicEditorGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void editorTimeline(GameTestHelper test) {
-        var legacy = CinematicSample.hall();
+        var legacy = ExampleCinematics.hall();
         var draft = new CinematicEditorDraft(SCCore.id("edit"), "", "", legacy);
         var target = new CinematicSampler.Target(CinematicAnchor.WORLD, Vec3.ZERO);
         var atSplit = CinematicSampler.view(CinematicSampler.camera(legacy), 60, CinematicAnchor.WORLD, role -> target);
@@ -144,7 +144,7 @@ public final class CinematicEditorGameTests {
         draft.edit(doc -> CinematicEditorTimeline.addTrack(doc, Kind.VISUALS));
         test.assertTrue(draft.scene().formatVersion() == 1 && draft.undo() && draft.scene() == previous, "新增轨道与撤销均保持 V1");
 
-        var stage = new CinematicEditorDraft(SCCore.id("stage_edit"), "", "", CinematicSample.stage());
+        var stage = new CinematicEditorDraft(SCCore.id("stage_edit"), "", "", ExampleCinematics.stage());
         var firstSubtitle = lane(stage, Lane.SUBTITLES).spans().getFirst().ref();
         stage.edit(doc -> CinematicEditorTimeline.apply(doc, firstSubtitle, Map.of("text", "离线预览字幕", "translate", "false")));
         stage.edit(doc -> CinematicEditorTimeline.capture(doc, 0, 0, Map.of("fov", "91")));
@@ -223,7 +223,7 @@ public final class CinematicEditorGameTests {
                 ? CompletableFuture.failedFuture(new IOException("GameTest 注入一次重载失败")) : server.reloadResources(packs));
         var response = new AtomicReference<Result>();
         var first = new Upload(id, "", true, legacy.length);
-        test.assertValueEqual(publisher.rejection(new Upload(SCCore.id(CinematicSample.ID), "", true, legacy.length)), Code.CONFLICT, "内置场景不能被覆盖");
+        test.assertValueEqual(publisher.rejection(new Upload(SCCore.id(ExampleCinematics.ID), "", true, legacy.length)), Code.CONFLICT, "内置场景不能被覆盖");
         var sequence = test.startSequence();
         sequence.thenWaitUntil(() -> test.assertTrue(loaded.isDone(), "等待世界载入旧 V2 托管文件")).thenExecute(() -> {
             loaded.join();
@@ -292,7 +292,7 @@ public final class CinematicEditorGameTests {
         var catalog = cinematics.catalog();
         var id = SCCore.id("gametest/scene_" + UUID.randomUUID());
         var path = sceneFile(server, id);
-        var sample = CinematicSample.hall();
+        var sample = ExampleCinematics.hall();
         byte[] scene = new CinematicEditorDraft(id, "", "", sample).export();
         var repository = server.getPackRepository();
         var originalSelection = List.copyOf(repository.getSelectedIds());
@@ -334,7 +334,7 @@ public final class CinematicEditorGameTests {
         var cinematics = Objects.requireNonNull(CinematicServer.get(server));
         var id = SCCore.id("gametest/scene_" + UUID.randomUUID());
         var path = sceneFile(server, id);
-        byte[] scene = new CinematicEditorDraft(id, "", "", CinematicSample.hall()).export();
+        byte[] scene = new CinematicEditorDraft(id, "", "", ExampleCinematics.hall()).export();
         var recovery = new CompletableFuture<Void>();
         var reloads = new AtomicInteger();
         var response = new AtomicReference<Result>();

@@ -3,6 +3,7 @@ package io.zershyan.sccore.cinematics.server;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
+import io.zershyan.sccore.api.animation.AnimationJson;
 import io.zershyan.sccore.api.cinematics.CinematicAnchor;
 import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.cinematics.CinematicNpcAction;
@@ -14,15 +15,16 @@ import io.zershyan.sccore.api.cinematics.CinematicSceneJson;
 import io.zershyan.sccore.cinematics.CinematicClock;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
 import io.zershyan.sccore.cinematics.CinematicJson;
-import io.zershyan.sccore.cinematics.CinematicSample;
 import io.zershyan.sccore.cinematics.CinematicSampler;
 import io.zershyan.sccore.cinematics.CinematicValidation;
+import io.zershyan.sccore.example.cinematics.ExampleCinematics;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.Clock;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.ToClient;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
@@ -48,7 +50,7 @@ public final class CinematicGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void sceneRoundTrip(GameTestHelper test) {
-        var scene = CinematicSample.hall();
+        var scene = ExampleCinematics.hall();
         try {
             var restored = CinematicJson.read(CinematicCodecs.SCENE, CinematicJson.write(CinematicCodecs.SCENE, scene));
             test.assertTrue(scene.equals(restored), "场景 JSON 往返必须保留所有轨道");
@@ -57,13 +59,13 @@ public final class CinematicGameTests {
         }
         test.assertTrue(CinematicValidation.validate(new CinematicScene(300, scene.options(), List.of())).isError(), "不得接收没有镜头的场景");
         var loaded = CinematicServer.get(test.getLevel().getServer());
-        test.assertTrue(loaded != null && scene.equals(loaded.catalog().find(SCCore.id(CinematicSample.ID))), "大厅数据包必须在服务器启动时实际载入");
+        test.assertTrue(loaded != null && scene.equals(loaded.catalog().find(SCCore.id(ExampleCinematics.ID))), "大厅数据包必须在服务器启动时实际载入");
         test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void sampleCutsAndAnchors(GameTestHelper test) {
-        var camera = CinematicSampler.camera(CinematicSample.hall());
+        var camera = CinematicSampler.camera(ExampleCinematics.hall());
         Vec3 origin = new Vec3(20, 3, 30);
         var anchor = new CinematicAnchor(origin, 90);
         var target = new CinematicSampler.Target(anchor, origin.add(0, 1.6, 0));
@@ -81,9 +83,57 @@ public final class CinematicGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void partnerSquatsHoldAndCut(GameTestHelper test) throws IOException {
+        var server = Objects.requireNonNull(CinematicServer.get(test.getLevel().getServer()));
+        var scene = Objects.requireNonNull(server.catalog().find(SCCore.id(ExampleCinematics.PARTNER_SQUATS_ID)));
+        var anchor = new CinematicAnchor(new Vec3(20, 3, 30), 45);
+        var camera = CinematicSampler.camera(scene);
+        var first = sampleView(camera, anchor, 0);
+        Vec3 previous = first.position().subtract(anchor.origin());
+        double sweep = 0;
+        for (int tick = 5; tick <= 160; tick += 5) {
+            var current = sampleView(camera, anchor, tick).position().subtract(anchor.origin());
+            double turn = Math.atan2(previous.x * current.z - previous.z * current.x,
+                    previous.x * current.x + previous.z * current.z);
+            test.assertTrue(turn > 0 && Math.abs(current.horizontalDistance() - 5) < 1e-7, "镜头须沿同一方向绕场");
+            sweep += turn;
+            previous = current;
+        }
+        var held = sampleView(camera, anchor, 179.99);
+        var wide = sampleView(camera, anchor, 180);
+        test.assertTrue(Math.abs(sweep - Math.TAU) < 1e-7 && first.position().equals(held.position()), "镜头须绕一圈后定住");
+        test.assertTrue(wide.position().distanceTo(held.position()) > 5 && wide.equals(sampleView(camera, anchor, 239)),
+                "第 180 tick 须直接切到固定远景");
+
+        var actors = scene.tracks().stream().filter(PoseTrack.class::isInstance).map(PoseTrack.class::cast).toList();
+        test.assertTrue(actors.size() == 2 && CinematicSampler.bindingRoles(scene).equals(Set.of("left", "right")), "必须绑定两名玩家");
+        var firstPose = Objects.requireNonNull(CinematicSampler.pose(actors.get(0), 0, CinematicAnchor.WORLD));
+        var secondPose = Objects.requireNonNull(CinematicSampler.pose(actors.get(1), 0, CinematicAnchor.WORLD));
+        test.assertTrue(firstPose.position().x < 0 && firstPose.yaw() == -90 && secondPose.position().x > 0 && secondPose.yaw() == 90,
+                "两名玩家必须面对面");
+        var expected = List.of(new Clip(0, scene.durationTicks(), ExampleCinematics.PARTNER_SQUAT));
+        var tracks = scene.tracks().stream().filter(AnimationTrack.class::isInstance).map(AnimationTrack.class::cast).toList();
+        test.assertTrue(tracks.size() == 2 && tracks.stream().allMatch(track -> track.clips().equals(expected)), "两名玩家须同步蹲到收尾");
+
+        var animationFile = FileToIdConverter.json("sccore/animations").idToFile(ExampleCinematics.PARTNER_SQUAT);
+        try (var resource = ExampleCinematics.class.getResourceAsStream("/assets/" + animationFile.getNamespace() + "/" + animationFile.getPath())) {
+            var squat = AnimationJson.read(Objects.requireNonNull(resource, "缺少生成的深蹲动作"));
+            test.assertTrue(squat.equals(ExampleCinematics.partnerSquat()) && squat.loopFrom() == 0
+                    && scene.durationTicks() % squat.duration() == 0 && squat.movement().isEmpty() && squat.camera().isEmpty(), "动作须循环且只含姿态");
+            test.assertTrue(squat.joints().values().stream().flatMap(channels -> channels.values().stream())
+                    .allMatch(keys -> keys.getFirst().value() == keys.getLast().value()), "深蹲循环首尾须连续");
+        }
+        test.succeed();
+    }
+
+    private static CinematicSampler.View sampleView(CameraTrack camera, CinematicAnchor anchor, double tick) {
+        return Objects.requireNonNull(CinematicSampler.view(camera, tick, anchor, role -> null));
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void reloadRetainsOnlyBrokenEntries(GameTestHelper test) {
         var id = SCCore.id("reload_test");
-        var javaScene = CinematicSample.hall();
+        var javaScene = ExampleCinematics.hall();
         var packScene = new CinematicScene(javaScene.durationTicks(), new Options(false, false, false), javaScene.tracks());
         var catalog = new CinematicCatalog(Map.of(id, javaScene));
         catalog.publish(new CinematicCatalog.Scan(Set.of(id), Map.of(id, CinematicSceneJson.fromScene(packScene))));
@@ -119,7 +169,7 @@ public final class CinematicGameTests {
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void rejectsMissingParticipants(GameTestHelper test) {
         var api = SCCoreApi.cinematics(test.getLevel().getServer());
-        var id = SCCore.id(CinematicSample.ID);
+        var id = SCCore.id(ExampleCinematics.ID);
         var request = new CinematicApi.PlayRequest(id, Set.of(UUID.randomUUID()), test.getLevel().dimension(),
                 CinematicAnchor.WORLD, Map.of("lead", UUID.randomUUID()));
         test.assertTrue(api.play(request) instanceof CinematicApi.Rejected rejected
@@ -184,7 +234,7 @@ public final class CinematicGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void playbackClockAndSceneRoundTrip(GameTestHelper test) throws IOException {
-        var hall = CinematicSample.hall();
+        var hall = ExampleCinematics.hall();
         var scene = CinematicScene.builder(hall.durationTicks())
                 .options(new Options(true, true, true, SkipMode.MAJORITY))
                 .track(CinematicSampler.camera(hall)).track(new EventTrack(List.of(new TimelineEvent(0, SCCore.id("marker")))))
@@ -216,7 +266,7 @@ public final class CinematicGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void stagePresentationAndAudienceBindings(GameTestHelper test) {
-        var stage = CinematicSample.stage();
+        var stage = ExampleCinematics.stage();
         test.assertTrue(CinematicSampler.bindingRoles(stage).equals(Set.of("lead", "guide")), "替身不得要求服务端 UUID 绑定");
         var presentation = CinematicPresentation.of(stage, Map.of());
         test.assertTrue(presentation.virtualActors().size() == 1 && !presentation.visuals().sounds().isEmpty(), "观众应得到替身与表现轨道");
@@ -229,7 +279,7 @@ public final class CinematicGameTests {
         test.assertTrue(CinematicVisuals.subtitle(presentation.visuals(), 160) != null && CinematicVisuals.subtitle(presentation.visuals(), 140) == null,
                 "定位后的字幕按区间重算");
         var server = Objects.requireNonNull(CinematicServer.get(test.getLevel().getServer()));
-        test.assertTrue(stage.equals(server.catalog().find(SCCore.id(CinematicSample.P1_ID))), "专用服必须实际加载新样片");
+        test.assertTrue(stage.equals(server.catalog().find(SCCore.id(ExampleCinematics.P1_ID))), "专用服必须实际加载新样片");
         test.succeed();
     }
 

@@ -1,6 +1,7 @@
-package io.zershyan.sccore.cinematics;
+package io.zershyan.sccore.example.cinematics;
 
 import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.api.animation.AnimationClip;
 import io.zershyan.sccore.api.cinematics.CinematicScene;
 import io.zershyan.sccore.api.cinematics.CinematicScene.*;
 import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
@@ -8,13 +9,19 @@ import io.zershyan.sccore.api.cinematics.CinematicVisualTrack.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 
-public final class CinematicSample {
+import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
+
+public final class ExampleCinematics {
     public static final String ID = "example_hall";
     public static final String P1_ID = "example_stage";
+    public static final String PARTNER_SQUATS_ID = "example/partner_squats";
+    public static final ResourceLocation PARTNER_SQUAT = SCCore.id("example/partner_squat");
 
-    private CinematicSample() {
+    private ExampleCinematics() {
     }
 
     public static CinematicScene hall() {
@@ -65,6 +72,63 @@ public final class CinematicSample {
                                 new EnvironmentKey(300, 17_000, 0f, 0f, 0x606994, 100f))))
                 .build();
     }
+
+    public static CinematicScene partnerSquats() {
+        int orbitEnd = 160, cut = 180, duration = 240;
+        var aim = Aim.point(new Vec3(0, 1.05, 0), true);
+        var orbit = new ArrayList<CameraKey>();
+        for (int tick = 0; tick < orbitEnd; tick += 5) {
+            double angle = Math.PI / 4 + Math.TAU * tick / orbitEnd;
+            orbit.add(key(tick, 5 * Math.cos(angle), 2.35, 5 * Math.sin(angle), 0, 62));
+        }
+        var start = orbit.getFirst();
+        orbit.add(new CameraKey(orbitEnd, start.position(), 0, 0, 0, start.fov()));
+        var clip = new Clip(0, duration, PARTNER_SQUAT);
+        return CinematicScene.builder(duration)
+                .options(new Options(true, true, true))
+                .track(new CameraTrack(List.of(
+                        new Shot(0, orbitEnd, Space.SCENE, Interpolation.CATMULL_ROM, Easing.LINEAR, aim, orbit),
+                        new Shot(orbitEnd, cut, Space.SCENE, Interpolation.LINEAR, Easing.LINEAR, aim, List.of(orbit.getLast())),
+                        new Shot(cut, duration, Space.SCENE, Interpolation.LINEAR, Easing.LINEAR, aim,
+                                List.of(key(cut, -8, 4.5, -8, 0, 57))))))
+                .track(new PoseTrack("left", Space.SCENE, List.of(new PoseKey(0, new Vec3(-1.25, 0, 0), -90, 0))))
+                .track(new PoseTrack("right", Space.SCENE, List.of(new PoseKey(0, new Vec3(1.25, 0, 0), 90, 0))))
+                .track(new AnimationTrack("left", List.of(clip)))
+                .track(new AnimationTrack("right", List.of(clip)))
+                .build();
+    }
+
+    public static AnimationClip partnerSquat() {
+        var clip = AnimationClip.builder(40).loopFrom(0);
+        squatPose(clip, 0, 0);
+        for (int step = 1; step <= 4; step++) squatPose(clip, step * 4, squatDepth(step));
+        squatPose(clip, 22, 1);
+        for (int step = 1; step <= 4; step++) squatPose(clip, 22 + step * 4, squatDepth(4 - step));
+        squatPose(clip, 40, 0);
+        return clip.build();
+    }
+
+    private static float squatDepth(int step) {
+        float t = step / 4f;
+        return t * t * (3 - 2 * t);
+    }
+
+    private static void squatPose(AnimationClip.Builder clip, int tick, float depth) {
+        float thigh = -80 * depth;
+        float shin = 110 * depth;
+        double upper = Math.toRadians(thigh);
+        double lower = Math.toRadians(thigh + shin);
+        // 用原版大腿和小腿的分段长度补偿髋部位移，让脚尽量留在原地。
+        float drop = (float) (10 - 6 * Math.cos(upper) - 4 * Math.cos(lower));
+        float back = (float) -(6 * Math.sin(upper) + 4 * Math.sin(lower));
+        clip.key(ROOT, Y, tick, drop).key(ROOT, Z, tick, back)
+                .key(WAIST, PITCH, tick, 21 * depth).key(HEAD, PITCH, tick, -14 * depth)
+                .key(LEFT_LEG, PITCH, tick, thigh).key(RIGHT_LEG, PITCH, tick, thigh)
+                .key(LEFT_SHIN, PITCH, tick, shin).key(RIGHT_SHIN, PITCH, tick, shin)
+                .key(LEFT_FOOT, PITCH, tick, -thigh - shin).key(RIGHT_FOOT, PITCH, tick, -thigh - shin)
+                .key(LEFT_ARM, PITCH, tick, -86 * depth).key(RIGHT_ARM, PITCH, tick, -86 * depth);
+    }
+
     private static CameraKey key(int tick, double x, double y, double z, float roll, float fov) {
         return new CameraKey(tick, new Vec3(x, y, z), 0, 0, roll, fov);
     }

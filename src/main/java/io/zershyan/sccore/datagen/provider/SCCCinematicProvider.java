@@ -1,10 +1,13 @@
 package io.zershyan.sccore.datagen.provider;
 
 import com.google.common.hash.Hashing;
+import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.api.animation.AnimationJson;
+import io.zershyan.sccore.api.cinematics.CinematicScene;
 import io.zershyan.sccore.cinematics.CinematicCodecs;
-import io.zershyan.sccore.cinematics.CinematicSample;
+import io.zershyan.sccore.example.cinematics.ExampleCinematics;
 import net.minecraft.SharedConstants;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.DataProvider;
@@ -20,20 +23,29 @@ import java.util.concurrent.CompletableFuture;
 
 public final class SCCCinematicProvider implements DataProvider {
     private final PackOutput.PathProvider files;
+    private final PackOutput.PathProvider animations;
     private final PackOutput.PathProvider structures;
 
     public SCCCinematicProvider(PackOutput output) {
         files = output.createPathProvider(PackOutput.Target.DATA_PACK, "cinematics");
+        animations = output.createPathProvider(PackOutput.Target.RESOURCE_PACK, "sccore/animations");
         structures = output.createPathProvider(PackOutput.Target.DATA_PACK, "structure");
     }
 
     @Override
     public CompletableFuture<?> run(CachedOutput output) {
-        var hall = DataProvider.saveStable(output, CinematicCodecs.SCENE.encodeStart(JsonOps.INSTANCE, CinematicSample.hall()).getOrThrow(),
-                files.json(SCCore.id(CinematicSample.ID)));
-        var stage = DataProvider.saveStable(output, CinematicCodecs.SCENE.encodeStart(JsonOps.INSTANCE, CinematicSample.stage()).getOrThrow(),
-                files.json(SCCore.id(CinematicSample.P1_ID)));
-        return CompletableFuture.allOf(hall, stage, testStructure(output));
+        var squat = JsonParser.parseString(AnimationJson.write(ExampleCinematics.partnerSquat()));
+        return CompletableFuture.allOf(
+                scene(output, ExampleCinematics.ID, ExampleCinematics.hall()),
+                scene(output, ExampleCinematics.P1_ID, ExampleCinematics.stage()),
+                scene(output, ExampleCinematics.PARTNER_SQUATS_ID, ExampleCinematics.partnerSquats()),
+                DataProvider.saveStable(output, squat, animations.json(ExampleCinematics.PARTNER_SQUAT)),
+                testStructure(output));
+    }
+
+    private CompletableFuture<?> scene(CachedOutput output, String id, CinematicScene scene) {
+        var json = CinematicCodecs.SCENE.encodeStart(JsonOps.INSTANCE, scene).getOrThrow();
+        return DataProvider.saveStable(output, json, files.json(SCCore.id(id)));
     }
 
     private CompletableFuture<Void> testStructure(CachedOutput output) {
