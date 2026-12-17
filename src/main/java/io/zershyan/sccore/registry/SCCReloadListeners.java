@@ -1,6 +1,6 @@
 package io.zershyan.sccore.registry;
 
-import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;

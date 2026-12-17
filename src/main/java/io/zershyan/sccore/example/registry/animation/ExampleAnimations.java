@@ -2,19 +2,19 @@ package io.zershyan.sccore.example.registry.animation;
 
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
-import io.zershyan.sccore.api.animation.AnimationClip;
-import io.zershyan.sccore.api.animation.AnimationClip.CameraChannel;
-import io.zershyan.sccore.api.animation.AnimationClip.MovementChannel;
-import io.zershyan.sccore.api.animation.RegisterAnimationMovementsEvent;
-import io.zershyan.sccore.api.animation.RegisterAnimationsEvent;
+import io.zershyan.sccore.api.animation.clip.AnimationClip;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.CameraChannel;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.MovementChannel;
+import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
+import io.zershyan.sccore.api.animation.events.RegisterAnimationsEvent;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
-import static io.zershyan.sccore.api.animation.AnimationClip.Easing.QUAD_IN_OUT;
-import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Easing.QUAD_IN_OUT;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 

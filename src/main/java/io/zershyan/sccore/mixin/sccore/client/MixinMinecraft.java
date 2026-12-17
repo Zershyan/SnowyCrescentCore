@@ -2,7 +2,7 @@ package io.zershyan.sccore.mixin.sccore.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import io.zershyan.sccore.animation.client.AnimationCamera;
+import io.zershyan.sccore.features.animation.client.AnimationCamera;
 import io.zershyan.sccore.api.events.client.ResourceLoadEvent;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import net.minecraft.client.KeyMapping;

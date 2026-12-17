@@ -1,7 +1,7 @@
 package io.zershyan.sccore.example.handler.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.AttachmentPoint;
 import io.zershyan.sccore.api.animation.client.RenderPlayerPoseEvent;
 import net.minecraft.client.Minecraft;

@@ -1,10 +1,10 @@
 package io.zershyan.sccore.api.animation.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.zershyan.sccore.animation.client.AnimationClient;
-import io.zershyan.sccore.animation.client.PlayerPoseFrames;
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
-import io.zershyan.sccore.api.animation.JointPose;
+import io.zershyan.sccore.features.animation.client.AnimationClient;
+import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.pose.JointPose;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;

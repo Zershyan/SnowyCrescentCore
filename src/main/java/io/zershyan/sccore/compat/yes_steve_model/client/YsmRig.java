@@ -5,8 +5,8 @@ import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoModel;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.zershyan.sccore.api.SCCoreApi;
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
-import io.zershyan.sccore.api.animation.JointPose;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.pose.JointPose;
 import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
 import net.minecraft.client.player.AbstractClientPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -18,8 +18,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 
-import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
-import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 
 public final class YsmRig {
     private record Frame(YsmRig rig, JointPose pose) {}

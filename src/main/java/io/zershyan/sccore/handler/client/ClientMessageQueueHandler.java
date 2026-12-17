@@ -1,7 +1,7 @@
 package io.zershyan.sccore.handler.client;
 
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.message_queue.MessageQueueManager;
+import io.zershyan.sccore.features.message_queue.MessageQueueManager;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;

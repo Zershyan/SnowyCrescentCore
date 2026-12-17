@@ -1,7 +1,7 @@
 package io.zershyan.sccore.registry;
 
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.cinematics.client.CinematicVisualRenderer;
+import io.zershyan.sccore.features.cinematics.client.CinematicVisualRenderer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 

@@ -1,7 +1,7 @@
 package io.zershyan.sccore.registry.attachment;
 
-import io.zershyan.sccore.animation.AnimationTimeline;
-import io.zershyan.sccore.api.animation.AnimationClip;
+import io.zershyan.sccore.features.animation.AnimationTimeline;
+import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.Playback;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;

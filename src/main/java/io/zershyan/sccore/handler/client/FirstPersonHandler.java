@@ -1,7 +1,7 @@
 package io.zershyan.sccore.handler.client;
 
-import io.zershyan.sccore.animation.client.PlayerPoseFrames;
-import io.zershyan.sccore.animation.client.vanilla.FirstPersonRenderer;
+import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
+import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
 import io.zershyan.sccore.datagen.lang.SCCConfigLang;
 import io.zershyan.sccore.registry.SCCKeyMappings;
 import io.zershyan.sccore.registry.config.ClientConfig;

@@ -4,16 +4,16 @@ import com.elfmcys.ysm.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoModel;
 import com.elfmcys.ysm.proto.mixel.asset.model.data.BoneProto;
-import io.zershyan.sccore.animation.AnimationPose;
-import io.zershyan.sccore.api.animation.AnimationClip;
+import io.zershyan.sccore.features.animation.AnimationPose;
+import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.List;
 
-import static io.zershyan.sccore.animation.AnimationChecks.*;
-import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
-import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
+import static io.zershyan.sccore.features.animation.AnimationChecks.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 
 public final class YsmChecks {
     public static void run() {

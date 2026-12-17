@@ -1,5 +1,8 @@
 package io.zershyan.sccore.api.message_queue;
 
+import io.zershyan.sccore.api.message_queue.partition.QueuePartition;
+import io.zershyan.sccore.api.message_queue.subscription.QueueConsumer;
+import io.zershyan.sccore.api.message_queue.subscription.QueueSubscription;
 import io.zershyan.sccore.registry.message_queue.DeliveryMode;
 import io.zershyan.sccore.registry.message_queue.MessageQueueType;
 import net.minecraft.resources.ResourceLocation;

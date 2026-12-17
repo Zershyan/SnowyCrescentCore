@@ -1,11 +1,11 @@
 package io.zershyan.sccore.handler.client;
 
-import io.zershyan.sccore.animation.client.AnimationCamera;
-import io.zershyan.sccore.animation.client.AnimationClient;
-import io.zershyan.sccore.cinematics.CinematicSampler.View;
-import io.zershyan.sccore.cinematics.client.CinematicController;
-import io.zershyan.sccore.cinematics.client.CinematicEditorClient;
-import io.zershyan.sccore.cinematics.client.CinematicEffects;
+import io.zershyan.sccore.features.animation.client.AnimationCamera;
+import io.zershyan.sccore.features.animation.client.AnimationClient;
+import io.zershyan.sccore.features.cinematics.CinematicSampler.View;
+import io.zershyan.sccore.features.cinematics.client.CinematicController;
+import io.zershyan.sccore.features.cinematics.client.CinematicEditorClient;
+import io.zershyan.sccore.features.cinematics.client.CinematicEffects;
 import io.zershyan.sccore.registry.SCCKeyMappings;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;

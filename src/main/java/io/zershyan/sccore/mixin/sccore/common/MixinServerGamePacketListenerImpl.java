@@ -1,7 +1,7 @@
 package io.zershyan.sccore.mixin.sccore.common;
 
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
-import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;

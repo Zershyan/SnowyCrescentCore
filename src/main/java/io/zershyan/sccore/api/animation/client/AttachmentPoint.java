@@ -1,6 +1,6 @@
 package io.zershyan.sccore.api.animation.client;
 
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 

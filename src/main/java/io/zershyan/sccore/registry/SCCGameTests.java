@@ -1,8 +1,8 @@
 package io.zershyan.sccore.registry;
 
-import io.zershyan.sccore.animation.AnimationGameTests;
-import io.zershyan.sccore.cinematics.server.CinematicEditorGameTests;
-import io.zershyan.sccore.cinematics.server.CinematicGameTests;
+import io.zershyan.sccore.features.animation.AnimationGameTests;
+import io.zershyan.sccore.features.cinematics.server.CinematicEditorGameTests;
+import io.zershyan.sccore.features.cinematics.server.CinematicGameTests;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import net.neoforged.neoforge.gametest.GameTestHooks;

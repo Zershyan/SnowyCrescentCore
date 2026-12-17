@@ -1,6 +1,6 @@
 package io.zershyan.sccore.registry.packet.cinematics;
 
-import io.zershyan.sccore.cinematics.CinematicCodecs;
+import io.zershyan.sccore.features.cinematics.CinematicCodecs;
 
 import java.util.Arrays;
 import java.util.function.BiConsumer;

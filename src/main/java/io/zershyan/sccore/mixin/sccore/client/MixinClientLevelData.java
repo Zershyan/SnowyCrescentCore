@@ -1,6 +1,6 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
-import io.zershyan.sccore.cinematics.client.CinematicWorldRender;
+import io.zershyan.sccore.features.cinematics.client.CinematicWorldRender;
 import net.minecraft.client.multiplayer.ClientLevel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

@@ -5,7 +5,7 @@ import com.elfmcys.ysm.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.ysm.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.mojang.blaze3d.vertex.PoseStack;
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
 import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
 import net.minecraft.client.player.AbstractClientPlayer;

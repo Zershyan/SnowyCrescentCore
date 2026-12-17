@@ -1,12 +1,12 @@
 package io.zershyan.sccore.handler.client;
 
-import io.zershyan.sccore.animation.AnimationPose;
-import io.zershyan.sccore.animation.client.AnimationClient;
-import io.zershyan.sccore.api.cinematics.CinematicAnimationEvent;
-import io.zershyan.sccore.api.cinematics.CinematicAnimationEvent.Cue;
-import io.zershyan.sccore.api.cinematics.CinematicVirtualAnimationEvent;
-import io.zershyan.sccore.cinematics.CinematicClock;
-import io.zershyan.sccore.cinematics.CinematicValidation;
+import io.zershyan.sccore.features.animation.AnimationPose;
+import io.zershyan.sccore.features.animation.client.AnimationClient;
+import io.zershyan.sccore.api.cinematics.events.CinematicAnimationEvent;
+import io.zershyan.sccore.api.cinematics.events.CinematicAnimationEvent.Cue;
+import io.zershyan.sccore.api.cinematics.events.CinematicVirtualAnimationEvent;
+import io.zershyan.sccore.features.cinematics.CinematicClock;
+import io.zershyan.sccore.features.cinematics.CinematicValidation;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;

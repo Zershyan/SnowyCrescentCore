@@ -162,7 +162,7 @@ tasks.register('animationTest', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     workingDir = layout.buildDirectory.get().asFile
-    mainClass = 'io.zershyan.sccore.animation.AnimationChecks'
+    mainClass = 'io.zershyan.sccore.features.animation.AnimationChecks'
 }
 
 tasks.named('check') { dependsOn 'animationTest' }

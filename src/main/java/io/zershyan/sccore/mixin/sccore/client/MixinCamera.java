@@ -1,6 +1,6 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
-import io.zershyan.sccore.animation.client.AnimationCamera;
+import io.zershyan.sccore.features.animation.client.AnimationCamera;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import io.zershyan.sccore.handler.client.FirstPersonHandler;
 import net.minecraft.client.Camera;

@@ -1,6 +1,6 @@
 package io.zershyan.sccore.mixin.sccore.common;
 
-import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

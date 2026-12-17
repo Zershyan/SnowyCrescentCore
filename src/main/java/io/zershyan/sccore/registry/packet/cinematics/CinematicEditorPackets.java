@@ -2,7 +2,7 @@ package io.zershyan.sccore.registry.packet.cinematics;
 
 import io.netty.handler.codec.DecoderException;
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.cinematics.server.CinematicEditorServer;
+import io.zershyan.sccore.features.cinematics.server.CinematicEditorServer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;

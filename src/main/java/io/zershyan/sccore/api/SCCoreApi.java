@@ -1,12 +1,12 @@
 package io.zershyan.sccore.api;
 
-import io.zershyan.sccore.animation.client.PlayerPoseFrames;
+import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.api.animation.AnimationPlayer;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
 import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.message_queue.MessageQueue;
-import io.zershyan.sccore.cinematics.server.CinematicServer;
-import io.zershyan.sccore.message_queue.MessageQueueManager;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.message_queue.MessageQueueManager;
 import io.zershyan.sccore.registry.SCCRegistries;
 import io.zershyan.sccore.registry.message_queue.MessageQueueType;
 import net.minecraft.client.Minecraft;

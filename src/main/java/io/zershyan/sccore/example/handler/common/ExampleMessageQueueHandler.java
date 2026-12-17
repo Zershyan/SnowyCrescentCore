@@ -3,7 +3,7 @@ package io.zershyan.sccore.example.handler.common;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.message_queue.MessageQueue;
-import io.zershyan.sccore.api.message_queue.QueuePartition;
+import io.zershyan.sccore.api.message_queue.partition.QueuePartition;
 import io.zershyan.sccore.example.registry.message_queue.ExampleMessage;
 import io.zershyan.sccore.example.registry.message_queue.ExampleMessageQueues;
 import net.minecraft.server.level.ServerPlayer;

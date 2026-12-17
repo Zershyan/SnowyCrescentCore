@@ -1,6 +1,6 @@
 package io.zershyan.sccore.api.animation.client;
 
-import io.zershyan.sccore.api.animation.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 
 import java.util.Optional;
 import java.util.Set;

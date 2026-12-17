@@ -1,19 +1,19 @@
 package io.zershyan.sccore.example.cinematics;
 
 import io.zershyan.sccore.SCCore;
-import io.zershyan.sccore.api.animation.AnimationClip;
-import io.zershyan.sccore.api.cinematics.CinematicScene;
-import io.zershyan.sccore.api.cinematics.CinematicScene.*;
-import io.zershyan.sccore.api.cinematics.CinematicVisualTrack;
-import io.zershyan.sccore.api.cinematics.CinematicVisualTrack.*;
+import io.zershyan.sccore.api.animation.clip.AnimationClip;
+import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
+import io.zershyan.sccore.api.cinematics.scene.CinematicScene.*;
+import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack;
+import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import static io.zershyan.sccore.api.animation.AnimationClip.Channel.*;
-import static io.zershyan.sccore.api.animation.AnimationClip.Joint.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 
 public final class ExampleCinematics {
     public static final String ID = "example_hall";

@@ -2,7 +2,7 @@ package io.zershyan.sccore.mixin.sccore.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import io.zershyan.sccore.animation.client.vanilla.VanillaAnimation;
+import io.zershyan.sccore.features.animation.client.vanilla.VanillaAnimation;
 import net.minecraft.client.model.AgeableListModel;
 import net.minecraft.client.model.HumanoidModel;
 import org.spongepowered.asm.mixin.Mixin;

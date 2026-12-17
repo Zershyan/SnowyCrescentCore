@@ -1,11 +1,11 @@
 package io.zershyan.sccore.handler.common;
 
-import io.zershyan.sccore.animation.AnimationLibrary;
-import io.zershyan.sccore.animation.AnimationTimeline;
-import io.zershyan.sccore.api.animation.AnimationClip;
+import io.zershyan.sccore.features.animation.AnimationLibrary;
+import io.zershyan.sccore.features.animation.AnimationTimeline;
+import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.Playback;
-import io.zershyan.sccore.api.animation.RegisterAnimationMovementsEvent;
-import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import io.zershyan.sccore.registry.SCCAttachments;
 import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.zershyan.sccore.registry.attachment.MovementFrame;

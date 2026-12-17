@@ -1,7 +1,7 @@
 package io.zershyan.sccore.handler.common;
 
-import io.zershyan.sccore.api.cinematics.CinematicRegistrationEvent;
-import io.zershyan.sccore.cinematics.server.CinematicServer;
+import io.zershyan.sccore.api.cinematics.events.CinematicRegistrationEvent;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;

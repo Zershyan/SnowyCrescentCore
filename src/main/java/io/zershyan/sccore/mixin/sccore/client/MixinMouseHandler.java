@@ -1,7 +1,7 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
-import io.zershyan.sccore.animation.client.AnimationCamera;
-import io.zershyan.sccore.animation.client.AnimationClient;
+import io.zershyan.sccore.features.animation.client.AnimationCamera;
+import io.zershyan.sccore.features.animation.client.AnimationClient;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.util.SmoothDouble;
