@@ -32,12 +32,14 @@ import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.ToClient;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.payload.MinecraftRegisterPayload;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -351,6 +353,33 @@ public final class CinematicGameTests {
         double halted = clock.elapsed(0);
         clock.advance();
         test.assertTrue(clock.elapsed(.9f) == halted, "丢失时标时外推不得无限进行");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    @SuppressWarnings("removal")
+    public static void rejectAlpha43BeforePrepare(GameTestHelper test) {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var player = test.makeMockServerPlayerInLevel();
+        try {
+            var legacy = Set.of(SCCore.id("cg/v2/state"), SCCore.id("cg/v2/response"));
+            var current = Set.of(ToClient.TYPE.id(), CinematicPackets.Response.TYPE.id());
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new MinecraftRegisterPayload(legacy)));
+            test.assertTrue(legacy.stream().allMatch(player.connection::hasChannel) && current.stream().noneMatch(player.connection::hasChannel),
+                    "新版状态和回执通道均不得与 Alpha 43 重名");
+            var sessions = CinematicServer.sessionIds(server);
+            var request = new CinematicApi.PlayRequest(SCCore.id(ExampleCinematics.TRANSITIONS_ID), Set.of(player.getUUID()),
+                    level.dimension(), CinematicAnchor.WORLD, Map.of());
+            var rejected = new CinematicApi.Rejected(CinematicApi.Failure.MISSING_CHANNEL, player.getScoreboardName());
+            test.assertValueEqual(SCCoreApi.cinematics(server).play(request), rejected, "Alpha 43 客户端须在准备默认过场前被拒绝");
+            test.assertValueEqual(CinematicServer.sessionIds(server), sessions, "协议不匹配时不得创建会话");
+
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new MinecraftRegisterPayload(current)));
+            test.assertTrue(CinematicPackets.available(player), "同版客户端具备状态与回执通道时应可播放");
+        } finally {
+            server.getPlayerList().remove(player);
+        }
         test.succeed();
     }
 

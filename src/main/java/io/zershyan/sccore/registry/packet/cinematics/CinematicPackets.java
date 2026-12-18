@@ -24,13 +24,16 @@ public final class CinematicPackets {
     public static final int SYNC_INTERVAL = 20;
     public static final int PREPARE_TIMEOUT = 100;
     public static final int SILENCE_TIMEOUT = 90;
+    // 不兼容的可选通道须同时更换 ID，避免同名异版导致整条连接协商失败。
+    private static final String PROTOCOL_VERSION = "3";
+    private static final String CHANNEL_PREFIX = "cg/v" + PROTOCOL_VERSION + "/";
     private static Consumer<ToClient> client = packet -> {};
 
     private CinematicPackets() {
     }
 
     public static void doRegister(PayloadRegistrar registrar) {
-        var cg = registrar.versioned("2").optional();
+        var cg = registrar.versioned(PROTOCOL_VERSION).optional();
         cg.playToClient(ToClient.TYPE, ToClient.CODEC, ToClient::handle);
         cg.playToServer(Response.TYPE, Response.CODEC, Response::handle);
     }
@@ -46,7 +49,7 @@ public final class CinematicPackets {
     public enum Reply { READY, UNAVAILABLE, SKIP }
 
     public record Response(UUID session, Reply reply) implements CustomPacketPayload {
-        public static final Type<Response> TYPE = new Type<>(SCCore.id("cg/v2/response"));
+        public static final Type<Response> TYPE = new Type<>(SCCore.id(CHANNEL_PREFIX + "response"));
         static final StreamCodec<FriendlyByteBuf, Response> CODEC = StreamCodec.of((buf, packet) -> {
             buf.writeUUID(packet.session);
             buf.writeEnum(packet.reply);
@@ -86,7 +89,7 @@ public final class CinematicPackets {
     }
 
     public record ToClient(UUID session, int sequence, Message message) implements CustomPacketPayload {
-        public static final Type<ToClient> TYPE = new Type<>(SCCore.id("cg/v2/state"));
+        public static final Type<ToClient> TYPE = new Type<>(SCCore.id(CHANNEL_PREFIX + "state"));
         public static final StreamCodec<FriendlyByteBuf, ToClient> CODEC = StreamCodec.of(ToClient::write, ToClient::read);
 
         @Override
