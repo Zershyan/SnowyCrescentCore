@@ -74,18 +74,18 @@ public final class FirstPersonHandler {
         renderer = null;
     }
 
-    private static boolean active(Minecraft minecraft, Camera camera, LocalPlayer player) {
+    private static boolean active(Minecraft minecraft, Camera camera, LocalPlayer player, boolean cinematic) {
         return camera.getEntity() == player && minecraft.getCameraEntity() == player
-                && minecraft.level == player.level() && !camera.isDetached() && minecraft.options.getCameraType().isFirstPerson()
+                && minecraft.level == player.level() && !camera.isDetached()
                 && player.isAlive() && !player.isSleeping() && !player.isSpectator()
-                && !CinematicClientHandler.controlsCamera() && ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get();
+                && (cinematic || minecraft.options.getCameraType().isFirstPerson() && ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get());
     }
 
-    public static @Nullable View setup(Camera camera, float partial) {
+    public static @Nullable View setup(Camera camera, float partial, boolean cinematic) {
         var minecraft = Minecraft.getInstance();
         if (camera != minecraft.gameRenderer.getMainCamera()) return null;
         var player = minecraft.player;
-        if (player == null || !active(minecraft, camera, player)) {
+        if (player == null || !active(minecraft, camera, player, cinematic)) {
             reset();
             return null;
         }
@@ -110,7 +110,10 @@ public final class FirstPersonHandler {
         // 自由相机可能中止 Camera.setup；只消费当前帧仍属于本模组的镜头。
         var view = pending;
         pending = null;
-        if (view == null || player == null || !view.position().equals(camera.getPosition()) || !active(minecraft, camera, player)) {
+        if (view != null && camera.isDetached() && CinematicClientHandler.controlsCamera()) return;
+        boolean cinematic = CinematicClientHandler.localEyes();
+        if (view == null || player == null || !cinematic && !view.position().equals(camera.getPosition())
+                || !active(minecraft, camera, player, cinematic)) {
             reset();
             return;
         }

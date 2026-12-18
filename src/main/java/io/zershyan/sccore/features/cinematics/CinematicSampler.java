@@ -2,6 +2,7 @@ package io.zershyan.sccore.features.cinematics;
 
 import io.zershyan.sccore.api.cinematics.scene.CinematicAnchor;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Effect;
 import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.*;
 import net.minecraft.util.Mth;
@@ -11,14 +12,19 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 
 public final class CinematicSampler {
+    // 眼位在面部前沿，须越过整个头部、帽层及近裁剪面后再显示完整模型。
+    private static final double EYE_CLEARANCE_SQUARED = .8 * .8;
+
     private CinematicSampler() {
     }
 
-    public record Target(CinematicAnchor anchor, Vec3 eyes) {
+    public record Target(CinematicAnchor anchor, Vec3 eyes, float headYaw, float pitch) {
+        public Target(CinematicAnchor anchor, Vec3 eyes) { this(anchor, eyes, anchor.yaw(), 0); }
     }
 
     @FunctionalInterface
@@ -26,7 +32,71 @@ public final class CinematicSampler {
         @Nullable Target find(String role);
     }
 
-    public record View(int shotStart, Vec3 position, float yaw, float pitch, float roll, float fov) {
+    /** eyeRole 为空字符串时表示观众本人，null 表示脱离演员的相机。 */
+    public record View(int shotStart, Vec3 position, float yaw, float pitch, float roll, float fov, @Nullable String eyeRole) {
+        public View(int shotStart, Vec3 position, float yaw, float pitch, float roll, float fov) {
+            this(shotStart, position, yaw, pitch, roll, fov, null);
+        }
+
+        private Vec3 focusAt(Vec3 point) {
+            return position.subtract(offset(yaw, pitch, position.distanceTo(point)));
+        }
+
+        private boolean enteringHead(Vec3 camera) {
+            if (eyeRole == null) return false;
+            // 回到眼位时按头部中心判断，避免仍在画面边缘的侧脸提前消失。
+            return position.add(offset(yaw, pitch, .2)).distanceToSqr(camera) < .6 * .6;
+        }
+
+        public @Nullable Vec3 focusOn(Vec3 eyes) {
+            if (eyeRole != null) return null;
+            var focus = focusAt(eyes);
+            return focus.distanceToSqr(eyes) < .05 * .05 ? focus : null;
+        }
+    }
+
+    public record Orbit(Vec3 start, Vec3 end) {
+        // 回镜时观众已可移动，两个端点的注视位置不一定相同。
+        private Vec3 position(Vec3 from, Vec3 to, float yaw, float pitch, double t) {
+            double a = from.distanceTo(start), b = to.distanceTo(end);
+            if (a < 1e-5 || b < 1e-5 || t <= 0 || t >= 1) return from.lerp(to, t);
+            return start.lerp(end, t).add(offset(yaw, pitch, a * Math.pow(b / a, t)));
+        }
+    }
+
+    public record CameraFrame(@Nullable View from, View to, double progress, @Nullable Orbit orbit) {
+        public CameraFrame(View view) { this(null, view, 1, null); }
+
+        public static CameraFrame returning(View from, View to, double progress, @Nullable Vec3 focus, Vec3 eyes) {
+            var orbit = focus == null || to.eyeRole() != null ? null : new Orbit(focus, to.focusAt(eyes));
+            return new CameraFrame(from, to, progress, orbit);
+        }
+
+        public View sample() {
+            return from == null ? to : blend(from, to, progress, orbit, Mth.wrapDegrees(to.yaw() - from.yaw()), Mth.wrapDegrees(to.roll() - from.roll()));
+        }
+    }
+
+    /** 仅连续播放时使用；定位后从当前时间轴重新采样。 */
+    public static final class CameraBlend {
+        private @Nullable View outgoing;
+        private float yawDelta;
+        private float rollDelta;
+
+        public View compose(CameraFrame frame, @Nullable View previous, View target) {
+            var from = frame.from();
+            if (from == null) return target;
+            if (previous == null || previous.shotStart() != target.shotStart()) {
+                // 只冻结离开第一人称那一帧的真实头部变换，模型显隐不再改变相机轨迹。
+                outgoing = from.eyeRole() != null && previous != null && previous.shotStart() == from.shotStart() ? previous : null;
+                yawDelta = rollDelta = 0;
+            }
+            var source = outgoing == null ? from : outgoing;
+            // 目标在运镜中越过正后方时沿用原转向，而不是逐帧改选另一条短弧。
+            yawDelta += Mth.wrapDegrees(target.yaw() - source.yaw() - yawDelta);
+            rollDelta += Mth.wrapDegrees(target.roll() - source.roll() - rollDelta);
+            return blend(source, target, frame.progress(), frame.orbit(), yawDelta, rollDelta);
+        }
     }
 
     public record Pose(Vec3 position, float yaw, float pitch) {
@@ -63,15 +133,79 @@ public final class CinematicSampler {
             String role = shot.space().role();
             if (role != null) roles.add(role);
             Aim aim = shot.aim();
-            if (aim != null && aim.role() != null) roles.add(aim.role());
+            if (shot.perspective() == Perspective.CAMERA && aim != null && aim.role() != null) roles.add(aim.role());
         }
         return Set.copyOf(roles);
     }
 
+    public static int shotIndex(CameraTrack camera, double tick) {
+        return floor(camera.shots(), Shot::start, tick);
+    }
+
     public static @Nullable View view(CameraTrack camera, double tick, CinematicAnchor scene, Targets targets) {
-        int shotIndex = floor(camera.shots(), Shot::start, tick);
-        if (shotIndex < 0) return null;
-        Shot shot = camera.shots().get(shotIndex);
+        return view(camera, tick, scene, targets, null);
+    }
+
+    public static @Nullable View view(CameraTrack camera, double tick, CinematicAnchor scene, Targets targets, @Nullable Target viewer) {
+        var frame = frame(camera, tick, scene, targets, viewer);
+        return frame == null ? null : frame.sample();
+    }
+
+    public static @Nullable CameraFrame frame(CameraTrack camera, double tick, CinematicAnchor scene, Targets targets, @Nullable Target viewer) {
+        int index = shotIndex(camera, tick);
+        if (index < 0) return null;
+        Shot shot = camera.shots().get(index);
+        var result = sample(shot, tick, scene, targets, viewer);
+        var transition = shot.transition();
+        double elapsed = tick - shot.start();
+        if (result == null) return null;
+        if (index == 0 || transition.effect() != Effect.MOVE || elapsed >= transition.ticks()) return new CameraFrame(result);
+        var previous = camera.shots().get(index - 1);
+        var from = sample(previous, previous.end(), scene, targets, viewer);
+        if (from == null) return null;
+        Vec3 pivot = null;
+        if (previous.perspective() == Perspective.CAMERA && shot.perspective() == Perspective.CAMERA) {
+            if (shot.aim() != null && shot.aim().equals(previous.aim())) pivot = aimPoint(shot.aim(), scene, targets);
+        } else if (Objects.equals(previous.space().role(), shot.space().role())
+                && (previous.perspective() == Perspective.THIRD_PERSON_FRONT && shot.perspective() == Perspective.THIRD_PERSON_BACK
+                || previous.perspective() == Perspective.THIRD_PERSON_BACK && shot.perspective() == Perspective.THIRD_PERSON_FRONT)) {
+            // 同一角色的前后第三人称等距，眼位就是两镜中点。
+            pivot = from.position().lerp(result.position(), .5);
+        }
+        return new CameraFrame(from, result, transition.progress(elapsed), pivot == null ? null : new Orbit(pivot, pivot));
+    }
+
+    private static View blend(View from, View to, double t, @Nullable Orbit orbit, float yawDelta, float rollDelta) {
+        float yaw = from.yaw() + (float) (yawDelta * t);
+        float pitch = (float) Mth.lerp(t, from.pitch(), to.pitch());
+        Vec3 position = orbit == null ? from.position().lerp(to.position(), t)
+                : orbit.position(from.position(), to.position(), yaw, pitch, t);
+        String eye = to.enteringHead(position) ? to.eyeRole()
+                : position.distanceToSqr(from.position()) < EYE_CLEARANCE_SQUARED ? from.eyeRole() : null;
+        return new View(to.shotStart(), position, yaw, pitch, from.roll() + (float) (rollDelta * t),
+                (float) Mth.lerp(t, from.fov(), to.fov()), eye);
+    }
+
+    private static Vec3 offset(float yaw, float pitch, double radius) {
+        double horizontal = radius * Math.cos(Math.toRadians(pitch));
+        return new Vec3(horizontal * Math.sin(Math.toRadians(yaw)), radius * Math.sin(Math.toRadians(pitch)),
+                -horizontal * Math.cos(Math.toRadians(yaw)));
+    }
+
+    private static @Nullable View sample(Shot shot, double tick, CinematicAnchor scene, Targets targets, @Nullable Target viewer) {
+        if (shot.perspective() != Perspective.CAMERA) {
+            String role = shot.space().role();
+            Target target = role == null ? viewer : targets.find(role);
+            if (target == null) return null;
+            if (shot.perspective() == Perspective.FIRST_PERSON) {
+                return new View(shot.start(), target.eyes(), target.headYaw(), target.pitch(), 0, 70, role == null ? "" : role);
+            }
+            boolean front = shot.perspective() == Perspective.THIRD_PERSON_FRONT;
+            float yaw = Mth.wrapDegrees(target.headYaw() + (front ? 180 : 0));
+            float pitch = front ? -target.pitch() : target.pitch();
+            Vec3 position = target.eyes().add(offset(yaw, pitch, 4));
+            return new View(shot.start(), position, yaw, pitch, 0, 70);
+        }
         CinematicAnchor origin = switch (shot.space().kind()) {
             case WORLD -> CinematicAnchor.WORLD;
             case SCENE -> scene;
@@ -158,7 +292,7 @@ public final class CinematicSampler {
         Pose pose = pose(track.keys(), track.space(), time, scene);
         if (pose == null) return null;
         double eyeHeight = (track.model() == VirtualModel.PLAYER ? EntityType.PLAYER : EntityType.VILLAGER).getDimensions().eyeHeight();
-        return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, eyeHeight, 0));
+        return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, eyeHeight, 0), pose.yaw(), pose.pitch());
     }
     private static @Nullable CinematicAnchor actorAnchor(@Nullable String role, Targets targets) {
         Target target = role == null ? null : targets.find(role);

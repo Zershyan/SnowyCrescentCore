@@ -8,8 +8,8 @@ import io.zershyan.sccore.api.cinematics.scene.CinematicScene.NpcTrack;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.PoseTrack;
 import io.zershyan.sccore.features.cinematics.CinematicPresentation;
 import io.zershyan.sccore.features.cinematics.CinematicSampler;
+import io.zershyan.sccore.features.cinematics.CinematicSampler.CameraFrame;
 import io.zershyan.sccore.features.cinematics.CinematicSampler.Target;
-import io.zershyan.sccore.features.cinematics.CinematicSampler.View;
 import io.zershyan.sccore.features.cinematics.client.CinematicVirtualActors.Frame;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -96,13 +96,10 @@ final class CinematicLocalPreview {
         return new CinematicSampler.Pose(anchor.origin(), anchor.yaw(), 0);
     }
 
-    @Nullable View view(float partial) {
-        return sample(time(partial), partial);
-    }
-
-    private @Nullable View sample(double time, float partial) {
+    @Nullable CameraFrame frame(float partial) {
+        double time = time(partial);
         boolean[] missing = {false};
-        var view = CinematicSampler.view(presentation.camera(), time, stage.anchor(), role -> {
+        var view = CinematicSampler.frame(presentation.camera(), time, stage.anchor(), role -> {
             var target = actors.target(role, time);
             if (target == null) target = stage.target(level, role, partial);
             if (target == null || !CinematicController.loaded(level, target.anchor().origin())) {
@@ -110,11 +107,11 @@ final class CinematicLocalPreview {
                 return null;
             }
             return target;
-        });
-        return !missing[0] && view != null && CinematicController.loaded(level, view.position()) ? view : null;
+        }, CinematicPreviewStage.target(player, partial));
+        return !missing[0] && view != null && CinematicController.loaded(level, view.sample().position()) ? view : null;
     }
 
-    boolean ready() { return stage.valid(level) && view(0) != null; }
+    boolean ready() { return stage.valid(level) && frame(0) != null; }
     int duration() { return presentation.duration(); }
     int position() { return position; }
     boolean playing() { return playing; }
@@ -137,6 +134,7 @@ final class CinematicLocalPreview {
     }
 
     void seek(int tick) {
+        CinematicController.INSTANCE.resetView();
         position = Math.clamp(tick, 0, duration());
         playing = false;
         effects.seek(position);

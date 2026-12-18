@@ -3,6 +3,7 @@ package io.zershyan.sccore.features.cinematics;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.CameraTrack;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.VirtualTrack;
@@ -16,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-public record CinematicPresentation(int duration, boolean hideHud, boolean hideHand, CameraTrack camera,
+public record CinematicPresentation(int duration, CinematicFraming framing, boolean hideHand, CameraTrack camera,
                                     Map<String, TargetRef> targets, List<VirtualTrack> virtualActors, CinematicVisualTrack visuals) {
     public record TargetRef(UUID uuid, int id) {
         private static final Codec<TargetRef> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -27,7 +28,7 @@ public record CinematicPresentation(int duration, boolean hideHud, boolean hideH
 
     public static final Codec<CinematicPresentation> CODEC = RecordCodecBuilder.<CinematicPresentation>create(instance -> instance.group(
             Codec.intRange(1, CinematicValidation.MAX_DURATION).fieldOf("duration").forGetter(CinematicPresentation::duration),
-            Codec.BOOL.fieldOf("hide_hud").forGetter(CinematicPresentation::hideHud),
+            CinematicCodecs.FRAMING.forGetter(CinematicPresentation::framing),
             Codec.BOOL.fieldOf("hide_hand").forGetter(CinematicPresentation::hideHand),
             CinematicCodecs.CAMERA.codec().fieldOf("camera").forGetter(CinematicPresentation::camera),
             Codec.unboundedMap(Codec.STRING, TargetRef.CODEC).fieldOf("targets").forGetter(CinematicPresentation::targets),
@@ -41,7 +42,16 @@ public record CinematicPresentation(int duration, boolean hideHud, boolean hideH
         virtualActors = List.copyOf(virtualActors);
     }
 
+    public int barHeight(int width, int height, double time, double remaining) {
+        if (visuals.overlays().isEmpty()) {
+            return (int) Math.round(framing.aspect().barHeight(width, height) * framing.entrance(time) * remaining);
+        }
+        var overlay = CinematicVisuals.overlay(visuals, time);
+        return overlay == null ? 0 : (int) Math.round(overlay.letterbox() * height * remaining);
+    }
+
     private DataResult<CinematicPresentation> validate() {
+        if (!framing.valid()) return DataResult.error(() -> "无效的过场画幅或回镜");
         var cameraRoles = CinematicSampler.cameraRoles(camera);
         if (!cameraRoles.containsAll(targets.keySet()) || targets.size() + virtualActors.size() > CinematicValidation.MAX_ROLES)
             return DataResult.error(() -> "镜头角色绑定不匹配");
@@ -74,6 +84,6 @@ public record CinematicPresentation(int duration, boolean hideHud, boolean hideH
         var virtual = scene.tracks().stream().filter(VirtualTrack.class::isInstance).map(VirtualTrack.class::cast).toList();
         var visuals = scene.tracks().stream().filter(CinematicVisualTrack.class::isInstance).map(CinematicVisualTrack.class::cast)
                 .findFirst().orElse(CinematicVisualTrack.EMPTY);
-        return new CinematicPresentation(scene.durationTicks(), scene.options().hideHud(), scene.options().hideHand(), camera, targets, virtual, visuals);
+        return new CinematicPresentation(scene.durationTicks(), scene.options().framing(), scene.options().hideHand(), camera, targets, virtual, visuals);
     }
 }

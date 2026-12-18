@@ -1,0 +1,10 @@
+{
+  "fragment": "sccore:cinematic_fxaa",
+  "samplers": [
+    {
+      "name": "DiffuseSampler"
+    }
+  ],
+  "uniforms": [],
+  "vertex": "blit_screen"
+}

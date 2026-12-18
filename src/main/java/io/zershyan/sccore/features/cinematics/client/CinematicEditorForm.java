@@ -33,6 +33,7 @@ final class CinematicEditorForm extends Screen {
     private static final int ROW = 25;
     private final CinematicEditorScreen parent;
     private final List<Field> fields;
+    private List<Field> visibleFields = List.of();
     private final List<Kind> kinds;
     private final Map<String, String> values = new LinkedHashMap<>();
     private final @Nullable Function<Map<String, String>, @Nullable Component> apply;
@@ -106,14 +107,50 @@ final class CinematicEditorForm extends Screen {
     private int left() { return (width - Math.min(width - 24, 390)) / 2; }
     private int visible() { return Math.max(1, (height - TOP - 54) / ROW); }
 
+    private boolean showField(Field field) {
+        String key = field.key();
+        if (!"camera".equals(values.getOrDefault("perspective", "camera"))
+                && (key.startsWith("aim.") || key.equals("interpolation") || key.equals("easing"))) return false;
+        if (key.startsWith("transition.") && "0".equals(values.get("start"))) return false;
+        int dot = key.lastIndexOf('.');
+        if (dot < 0) return true;
+        var base = key.substring(0, dot);
+        if (!base.equals("transition") && !base.equals("options.exit")) return true;
+        if (key.endsWith(".effect")) return true;
+        if ("cut".equals(values.get(base + ".effect"))) return false;
+        return key.endsWith(".ticks") || key.endsWith(".curve") || "bezier".equals(values.get(base + ".curve"));
+    }
+
+    private void cycle(Field field) {
+        var key = field.key();
+        int current = field.choices().indexOf(values.get(key));
+        var next = field.choices().get(Math.floorMod(current + (hasShiftDown() ? -1 : 1), field.choices().size()));
+        values.put(key, next);
+        if (key.endsWith(".effect")) {
+            String ticks = key.replace(".effect", ".ticks");
+            if (next.equals("cut")) values.put(ticks, "0");
+            else if ("0".equals(values.get(ticks))) {
+                int duration = key.startsWith("options.") ? 16 : Math.clamp(readTick("end") - readTick("start"), 1, 16);
+                values.put(ticks, Integer.toString(duration));
+            }
+        }
+        rebuildWidgets();
+    }
+
+    private int readTick(String key) {
+        try { return Integer.parseInt(values.get(key)); }
+        catch (NumberFormatException ignored) { return 0; }
+    }
+
     @Override
     protected void init() {
+        visibleFields = fields.stream().filter(this::showField).toList();
         int left = left();
         int right = width - left;
         int valueX = width / 2 - 25;
-        first = Math.clamp(first, 0, Math.max(0, Math.max(fields.size(), kinds.size()) - visible()));
-        for (int i = 0; i < visible() && first + i < fields.size(); i++) {
-            var field = fields.get(first + i);
+        first = Math.clamp(first, 0, Math.max(0, Math.max(visibleFields.size(), kinds.size()) - visible()));
+        for (int i = 0; i < visible() && first + i < visibleFields.size(); i++) {
+            var field = visibleFields.get(first + i);
             int y = TOP + i * ROW;
             AbstractWidget widget;
             if (field.choices().isEmpty()) {
@@ -123,11 +160,7 @@ final class CinematicEditorForm extends Screen {
                 input.setResponder(value -> values.put(field.key(), value));
                 widget = input;
             } else {
-                widget = Button.builder(choiceLabel(field), button -> {
-                    int current = field.choices().indexOf(values.get(field.key()));
-                    values.put(field.key(), field.choices().get((current + 1) % field.choices().size()));
-                    button.setMessage(choiceLabel(field));
-                }).bounds(valueX, y, right - valueX, 20).build();
+                widget = Button.builder(choiceLabel(field), button -> cycle(field)).bounds(valueX, y, right - valueX, 20).build();
             }
             addRenderableWidget(widget);
         }
@@ -152,6 +185,9 @@ final class CinematicEditorForm extends Screen {
 
     private Component choiceLabel(Field field) {
         var value = values.get(field.key());
+        if (field.key().equals("perspective") || field.key().equals("options.hud") || field.key().endsWith(".effect") || field.key().endsWith(".curve")) {
+            return text("choice." + value);
+        }
         return field.key().equals("preview_action") ? text("capture.action." + value) : Component.literal(value);
     }
 
@@ -171,8 +207,8 @@ final class CinematicEditorForm extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
         graphics.fill(0, 0, width, height, 0xee17212b);
         graphics.drawCenteredString(font, title, width / 2, 14, 0xffedf5ff);
-        for (int i = 0; i < visible() && first + i < fields.size(); i++) {
-            String label = label(fields.get(first + i)).getString();
+        for (int i = 0; i < visible() && first + i < visibleFields.size(); i++) {
+            String label = label(visibleFields.get(first + i)).getString();
             graphics.drawString(font, font.plainSubstrByWidth(label, width / 2 - 29 - left()), left(), TOP + i * ROW + 6, 0xffc8d6e8);
         }
         if (error != null) graphics.drawString(font, font.plainSubstrByWidth(error.getString(), width - left() * 2), left(), height - 43, 0xffffa584);
@@ -181,7 +217,7 @@ final class CinematicEditorForm extends Screen {
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (vertical == 0) return false;
-        int changed = Mth.clamp(first + (vertical > 0 ? -1 : 1), 0, Math.max(0, Math.max(fields.size(), kinds.size()) - visible()));
+        int changed = Mth.clamp(first + (vertical > 0 ? -1 : 1), 0, Math.max(0, Math.max(visibleFields.size(), kinds.size()) - visible()));
         if (changed != first) { first = changed; rebuildWidgets(); }
         return true;
     }

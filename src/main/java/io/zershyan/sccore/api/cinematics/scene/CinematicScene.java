@@ -27,16 +27,24 @@ public record CinematicScene(int formatVersion, int durationTicks, Options optio
         return new Builder(durationTicks);
     }
 
-    public record Options(boolean hideHud, boolean hideHand, boolean restoreActorPose, SkipMode skipMode) {
-        public static final Options DEFAULT = new Options(false, true, true);
+    public record Options(CinematicFraming framing, boolean hideHand, boolean restoreActorPose, SkipMode skipMode) {
+        public static final Options DEFAULT = new Options(CinematicFraming.DEFAULT, true, true, SkipMode.DISABLED);
 
         public Options {
+            Objects.requireNonNull(framing);
             Objects.requireNonNull(skipMode);
+        }
+
+        public Options(boolean hideHud, boolean hideHand, boolean restoreActorPose, SkipMode skipMode) {
+            this(new CinematicFraming(CinematicFraming.DEFAULT.aspect(), hideHud ? CinematicFraming.Hud.HIDE : CinematicFraming.Hud.KEEP,
+                    CinematicFraming.DEFAULT.enterTicks(), CinematicFraming.DEFAULT.exit()), hideHand, restoreActorPose, skipMode);
         }
 
         public Options(boolean hideHud, boolean hideHand, boolean restoreActorPose) {
             this(hideHud, hideHand, restoreActorPose, SkipMode.DISABLED);
         }
+
+        public boolean hideHud() { return framing.hud() != CinematicFraming.Hud.KEEP; }
     }
 
     public enum SkipMode implements StringRepresentable {
@@ -134,13 +142,30 @@ public record CinematicScene(int formatVersion, int durationTicks, Options optio
         }
     }
 
+    public enum Perspective implements StringRepresentable {
+        CAMERA, FIRST_PERSON, THIRD_PERSON_BACK, THIRD_PERSON_FRONT;
+
+        @Override public String getSerializedName() { return name().toLowerCase(java.util.Locale.ROOT); }
+    }
+
+    /** 人称镜头使用演员坐标系时跟随该角色，否则跟随各自的观众；只有自由镜头需要位置关键帧。 */
     public record Shot(int start, int end, Space space, Interpolation interpolation, Easing easing,
-                       @Nullable Aim aim, List<CameraKey> keys) {
+                       @Nullable Aim aim, List<CameraKey> keys, Perspective perspective, CinematicTransition transition) {
         public Shot {
             Objects.requireNonNull(space);
             Objects.requireNonNull(interpolation);
             Objects.requireNonNull(easing);
+            Objects.requireNonNull(perspective);
+            Objects.requireNonNull(transition);
             keys = List.copyOf(keys);
+        }
+
+        public Shot(int start, int end, Space space, Interpolation interpolation, Easing easing, @Nullable Aim aim, List<CameraKey> keys) {
+            this(start, end, space, interpolation, easing, aim, keys, Perspective.CAMERA, CinematicTransition.CUT);
+        }
+
+        public Shot(int start, int end, Space space, Perspective perspective, CinematicTransition transition) {
+            this(start, end, space, Interpolation.LINEAR, Easing.LINEAR, null, List.of(), perspective, transition);
         }
     }
 

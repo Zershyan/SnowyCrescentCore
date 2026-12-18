@@ -32,6 +32,7 @@ public final class CinematicValidation {
             return invalid("不支持的过场格式版本: " + scene.formatVersion());
         }
         if (duration < 1 || duration > MAX_DURATION) return invalid("duration_ticks 必须在 1 到 " + MAX_DURATION + " 之间");
+        if (!scene.options().framing().valid()) return invalid("画幅入场或回镜设置无效");
         if (scene.tracks().size() > MAX_TRACKS) return invalid("轨道过多");
         int cameraTracks = 0;
         boolean eventTrack = false;
@@ -134,7 +135,14 @@ public final class CinematicValidation {
         int previousEnd = 0;
         for (Shot shot : camera.shots()) {
             if (shot.start() != previousEnd || shot.end() <= shot.start() || shot.end() > duration) return invalid("分镜须从 0 开始连续覆盖全场");
+            if (!shot.transition().valid(shot.end() - shot.start()) || shot.start() == 0 && shot.transition().ticks() > 0) {
+                return invalid("首镜须直切，其余转场时长须在分镜内，曲线控制点须在 0 到 1 之间: " + shot.start());
+            }
             if (!validSpace(shot.space()) || !validAim(shot.aim())) return invalid("分镜坐标系或注视目标无效: " + shot.start());
+            if (shot.keys().isEmpty() && shot.perspective() != Perspective.CAMERA) {
+                previousEnd = shot.end();
+                continue;
+            }
             if (!ordered(shot.keys(), CameraKey::tick, shot.start(), shot.end()) || shot.keys().getFirst().tick() != shot.start()) {
                 return invalid("镜头关键帧须从分镜起点开始且严格递增: " + shot.start());
             }

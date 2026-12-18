@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.scene.CinematicAnchor;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
 import io.zershyan.sccore.api.cinematics.scene.CinematicSceneJson;
 import io.zershyan.sccore.features.cinematics.CinematicCodecs;
@@ -152,6 +154,40 @@ public final class CinematicEditorGameTests {
         var visuals = io.zershyan.sccore.features.cinematics.CinematicPresentation.withTargetRefs(stage.scene(), Map.of()).visuals();
         test.assertTrue(sample != null && sample.fov() == 91 && Objects.requireNonNull(CinematicVisuals.subtitle(visuals, 12)).text().equals("离线预览字幕")
                 && CinematicVisuals.subtitle(visuals, 95) == null, "编辑后的镜头和字幕按游标时刻采样");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void editorPerspectiveAndTransitionBounds(GameTestHelper test) throws IOException {
+        var draft = new CinematicEditorDraft(SCCore.id("transition_edit"), "", "", ExampleCinematics.transitions());
+        var split = draft.edit(doc -> CinematicEditorTimeline.add(doc, lane(draft, Lane.SHOTS), 24, null));
+        draft.edit(doc -> CinematicEditorTimeline.move(doc, split, 20));
+        draft.edit(doc -> CinematicEditorTimeline.apply(doc, split, Map.of("perspective", "camera", "transition.effect", "move",
+                "transition.ticks", "8", "transition.curve", "bezier", "transition.x1", "0.8", "transition.y1", "0.05")));
+        draft.edit(doc -> CinematicEditorTimeline.apply(doc, Ref.SCENE, Map.of("options.aspect", "16:9", "options.hud", "wipe_up",
+                "options.exit.effect", "move", "options.exit.ticks", "24", "options.exit.curve", "ease_out")));
+        var scene = CinematicEditorDraft.decode(draft.export());
+        var shot = CinematicSampler.camera(scene).shots().get(1);
+        var framing = scene.options().framing();
+        test.assertTrue(shot.keys().getFirst().tick() == 20 && shot.transition().x1() == .8 && shot.transition().ticks() == 8
+                && framing.aspect() == CinematicFraming.Aspect.WIDE && framing.hud() == CinematicFraming.Hud.WIPE_UP
+                && framing.exit().ticks() == 24 && framing.exit().curve() == CinematicTransition.Curve.EASE_OUT, "无关键帧的人称镜头应能分割、改为自由镜头并重新导出");
+        for (var invalid : List.of(Map.of("ticks", 11), Map.of("x1", 1.2), Map.of("y2", -1), Map.of("ticks", 0), Map.of("effect", "unknown"))) {
+            var doc = draft.document();
+            var transition = CinematicEditorTimeline.get(doc, split).getAsJsonObject("transition");
+            invalid.forEach((key, value) -> {
+                if (value instanceof Number number) transition.addProperty(key, number);
+                else transition.addProperty(key, value.toString());
+            });
+            rejectsDocument(test, doc.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        var doc = draft.document();
+        doc.getAsJsonObject("options").getAsJsonObject("exit").addProperty("effect", "push_down");
+        rejectsDocument(test, doc.toString().getBytes(StandardCharsets.UTF_8));
+        test.assertTrue(draft.undo() && draft.redo() && draft.scene().equals(scene), "转场编辑须可撤销重做");
+        draft.edit(json -> CinematicEditorTimeline.apply(json, Ref.SCENE, Map.of("options.exit.effect", "cut", "options.exit.ticks", "0")));
+        var ticks = Kind.SCENE.fields().stream().filter(field -> field.key().equals("options.exit.ticks")).findFirst().orElseThrow();
+        test.assertTrue("0".equals(ticks.read(draft.document())), "直切重新打开时不能写回默认回镜时长");
         test.succeed();
     }
 

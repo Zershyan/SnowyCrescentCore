@@ -2,7 +2,7 @@ package io.zershyan.sccore.handler.client;
 
 import io.zershyan.sccore.features.animation.client.AnimationCamera;
 import io.zershyan.sccore.features.animation.client.AnimationClient;
-import io.zershyan.sccore.features.cinematics.CinematicSampler.View;
+import io.zershyan.sccore.features.cinematics.client.CinematicCompositor;
 import io.zershyan.sccore.features.cinematics.client.CinematicController;
 import io.zershyan.sccore.features.cinematics.client.CinematicEditorClient;
 import io.zershyan.sccore.features.cinematics.client.CinematicEffects;
@@ -12,17 +12,16 @@ import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.material.FogType;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
 import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
-import org.jetbrains.annotations.Nullable;
 
 public final class CinematicClientHandler {
     private static final CinematicController CONTROLLER = CinematicController.INSTANCE;
@@ -32,6 +31,7 @@ public final class CinematicClientHandler {
         CinematicEditorPackets.installClient(CinematicEditorClient::receive);
         gameBus.addListener(CONTROLLER::renderVirtual);
         gameBus.addListener(CONTROLLER::hideVirtualName);
+        gameBus.addListener(CONTROLLER::hideEyeActor);
         gameBus.addListener((ClientTickEvent.Pre event) -> CONTROLLER.advance());
         gameBus.addListener(CinematicClientHandler::afterTick);
         gameBus.addListener(CinematicClientHandler::move);
@@ -42,7 +42,9 @@ public final class CinematicClientHandler {
         gameBus.addListener(CinematicClientHandler::fov);
         gameBus.addListener((PlaySoundSourceEvent event) -> CinematicEffects.notePlaying(event.getSound()));
         gameBus.addListener((PlayStreamingSourceEvent event) -> CinematicEffects.notePlaying(event.getSound()));
-        gameBus.addListener(CinematicClientHandler::hideVanillaHud);
+        gameBus.addListener(EventPriority.LOWEST, CinematicCompositor::antiAliasWorld);
+        gameBus.addListener(CinematicCompositor::beforeHud);
+        gameBus.addListener(CinematicCompositor::hideLayer);
         gameBus.addListener(CinematicClientHandler::fogColor);
         gameBus.addListener(CinematicClientHandler::fogDistance);
         gameBus.addListener((RenderHandEvent event) -> {
@@ -62,7 +64,7 @@ public final class CinematicClientHandler {
 
     public static boolean controlsCamera() { return CONTROLLER.controlsCamera(); }
 
-    public static @Nullable View view(Camera camera, float partial) { return CONTROLLER.view(camera, partial); }
+    public static boolean localEyes() { return CONTROLLER.localEyes(); }
 
     private static void afterTick(ClientTickEvent.Post event) {
         CONTROLLER.advanceActor();
@@ -88,13 +90,9 @@ public final class CinematicClientHandler {
 
     private static void fov(ViewportEvent.ComputeFov event) {
         if (!event.usedConfiguredFov()) return;
-        View view = view(event.getCamera(), (float) event.getPartialTick());
-        if (view != null) event.setFOV(view.fov());
-        else event.setFOV(AnimationCamera.fov(event.getCamera(), event.getFOV()));
-    }
-
-    private static void hideVanillaHud(RenderGuiLayerEvent.Pre event) {
-        if (event.getName().getNamespace().equals("minecraft") && CONTROLLER.hideHud()) event.setCanceled(true);
+        Camera camera = event.getCamera();
+        double original = AnimationCamera.fov(camera, event.getFOV());
+        event.setFOV(CONTROLLER.fov(camera, original, (float) event.getPartialTick()));
     }
 
     private static void fogColor(ViewportEvent.ComputeFogColor event) {

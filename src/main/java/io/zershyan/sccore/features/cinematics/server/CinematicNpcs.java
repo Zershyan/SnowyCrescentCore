@@ -73,7 +73,7 @@ final class CinematicNpcs {
         if (actor == null) return null;
         Snapshot pose = poseAt(actor, time);
         if (pose == null) return null;
-        return new Target(new CinematicAnchor(pose.position(), pose.bodyYaw()), pose.position().add(0, mob.getEyeHeight(pose.stance()), 0));
+        return new Target(new CinematicAnchor(pose.position(), pose.bodyYaw()), pose.position().add(0, mob.getEyeHeight(pose.stance()), 0), pose.headYaw(), pose.pitch());
     }
 
     @Nullable Map<UUID, Snapshot> plan(double time) {

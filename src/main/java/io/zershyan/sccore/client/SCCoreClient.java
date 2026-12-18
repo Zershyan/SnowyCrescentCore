@@ -8,11 +8,13 @@ import io.zershyan.sccore.registry.SCCClientReloadListeners;
 import io.zershyan.sccore.registry.SCCEntityLayers;
 import io.zershyan.sccore.registry.SCCKeyMappings;
 import io.zershyan.sccore.registry.SCCOverlays;
+import io.zershyan.sccore.registry.SCCoreShaders;
 import net.neoforged.bus.api.IEventBus;
 
 public final class SCCoreClient {
     public static void doRegister(IEventBus modBus, IEventBus gameBus) {
         SCCOverlays.doRegister(modBus);
+        SCCoreShaders.doRegister(modBus);
         SCCKeyMappings.doRegister(modBus);
         SCCEntityLayers.doRegister(modBus);
         SCCClientReloadListeners.doRegister(modBus);

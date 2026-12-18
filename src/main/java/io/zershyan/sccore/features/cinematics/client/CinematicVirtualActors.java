@@ -55,7 +55,7 @@ final class CinematicVirtualActors {
         var pose = frame.pose;
         Entity entity = actor.entity;
         double eye = (entity == null ? actor.model.getDimensions() : entity.getDimensions(frame.stance)).eyeHeight();
-        return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, eye, 0));
+        return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, eye, 0), frame.headYaw, pose.pitch());
     }
 
     void render(UUID session, RenderLevelStageEvent event, ClientLevel level, LocalPlayer viewer, double time, float partial) {
@@ -72,6 +72,7 @@ final class CinematicVirtualActors {
             Entity entity = actor.entity;
             if (entity == null) continue;
             actor.animate(time);
+            if (actor.role.equals(CinematicController.INSTANCE.eyeRole())) continue;
             place(entity, frame);
             if (!dispatcher.shouldRender(entity, event.getFrustum(), camera.x, camera.y, camera.z)) continue;
             var relative = frame.pose.position().subtract(camera);

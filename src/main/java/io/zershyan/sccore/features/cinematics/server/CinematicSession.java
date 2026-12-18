@@ -6,7 +6,6 @@ import io.zershyan.sccore.api.cinematics.events.CinematicLifecycleEvent;
 import io.zershyan.sccore.api.cinematics.events.CinematicLifecycleEvent.EndReason;
 import io.zershyan.sccore.api.cinematics.events.CinematicRegistrationEvent.EventContext;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.*;
-import io.zershyan.sccore.features.cinematics.CinematicSampler;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.*;
 import net.minecraft.core.BlockPos;
@@ -159,9 +158,7 @@ final class CinematicSession {
     }
 
     private boolean seek(double target, int now) {
-        var view = CinematicSampler.view(camera, target, request.anchor(), role -> actors.target(role, target));
-        if (view == null || !CinematicActors.loaded(level, view.position())
-                || viewers.values().stream().anyMatch(viewer -> !sentChunk(viewer, view.position()))) return false;
+        if (viewers.values().stream().anyMatch(viewer -> !actors.visible(viewer, camera, target))) return false;
         var poses = actors.planSeek(target);
         if (poses == null) return false;
         timeline.seek(target, now);

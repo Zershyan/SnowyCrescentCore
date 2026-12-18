@@ -1,8 +1,10 @@
 package io.zershyan.sccore.features.cinematics;
 
+import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack;
 import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack.*;
 import io.zershyan.sccore.features.cinematics.CinematicSampler.View;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,6 +13,8 @@ import java.util.function.BiFunction;
 import java.util.function.ToIntFunction;
 
 public final class CinematicVisuals {
+    public static final ResourceLocation FXAA = SCCore.id("cinematic_fxaa");
+
     public record Overlay(float letterbox, float fade) {
     }
 
@@ -63,7 +67,7 @@ public final class CinematicVisuals {
         return true;
     }
 
-    public static Overlay overlay(CinematicVisualTrack track, double time) {
+    public static @Nullable Overlay overlay(CinematicVisualTrack track, double time) {
         return interpolate(track.overlays(), OverlayKey::tick, time, (pair, fraction) ->
                 new Overlay(Mth.lerp(fraction, pair.from().letterbox(), pair.to().letterbox()), Mth.lerp(fraction, pair.from().fade(), pair.to().fade())));
     }
@@ -80,7 +84,7 @@ public final class CinematicVisuals {
         double phase = elapsed * shake.cyclesPerSecond() * (2 * Math.PI / 20);
         return new View(view.shotStart(), view.position(), view.yaw() + (float) (strength * StrictMath.sin(phase)),
                 Math.clamp(view.pitch() + (float) (strength * StrictMath.sin(1.31 * phase)), -90, 90),
-                view.roll() + (float) (.6 * strength * StrictMath.sin(1.73 * phase)), view.fov());
+                view.roll() + (float) (.6 * strength * StrictMath.sin(1.73 * phase)), view.fov(), view.eyeRole());
     }
 
     public static @Nullable EnvironmentKey environment(CinematicVisualTrack track, double time) {

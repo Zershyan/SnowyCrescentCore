@@ -31,10 +31,10 @@ public final class CinematicClock {
         int since = localTick - receivedAt;
         if (!started() || speed == 0 || since > EXTRAPOLATION_LIMIT) return;
         elapsed += rate;
-        double target = reference + since * speed;
-        double error = target - elapsed;
-        if (error > 4) elapsed = target;
-        rate = since == EXTRAPOLATION_LIMIT ? 0 : speed + Math.clamp(error * .25, -speed * .5, speed * .5);
+        double error = reference + since * speed - elapsed;
+        // 周期性对时只缓调速度，显式定位仍由新修订立即切换。
+        double correction = Math.clamp(error * .12, -speed * .25, speed * .25);
+        rate = since == EXTRAPOLATION_LIMIT ? 0 : rate + (speed + correction - rate) * .25;
     }
 
     public boolean started() {

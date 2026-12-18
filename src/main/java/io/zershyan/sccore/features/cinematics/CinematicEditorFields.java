@@ -4,9 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming;
+import io.zershyan.sccore.api.cinematics.scene.CinematicScene.Perspective;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition;
+import net.minecraft.util.StringRepresentable;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class CinematicEditorFields {
@@ -14,12 +19,17 @@ public final class CinematicEditorFields {
     }
 
     public enum Kind {
-        SCENE(null, integer("duration_ticks", 100), flag("options.hide_hud", false), flag("options.hide_hand", true),
-                flag("options.restore_actor_pose", true), choice("options.skip", "disabled", "individual", "majority", "unanimous")),
+        SCENE(null, withTransition("options.exit", CinematicTransition.RETURN,
+                integer("duration_ticks", 100), choices("options.aspect", CinematicFraming.Aspect.values()),
+                choices("options.hud", CinematicFraming.Hud.values()), integer("options.enter_ticks", CinematicFraming.DEFAULT.enterTicks()),
+                flag("options.hide_hand", true), flag("options.restore_actor_pose", true),
+                choice("options.skip", "disabled", "individual", "majority", "unanimous"))),
         CAMERA("sccore:camera"),
-        SHOT(null, integer("start", 0), integer("end", 100), choice("space.kind", "scene", "world", "actor"), text("space.role", ""),
+        SHOT(null, withTransition("transition", CinematicTransition.CUT,
+                integer("start", 0), integer("end", 100), choices("perspective", Perspective.values()),
+                choice("space.kind", "scene", "world", "actor"), text("space.role", ""),
                 choice("interpolation", "linear", "catmull_rom"), choice("easing", "linear", "smoothstep", "ease_in", "ease_out"),
-                vector("aim.point", ""), text("aim.role", ""), flag("aim.relative_to_scene", false)),
+                vector("aim.point", ""), text("aim.role", ""), flag("aim.relative_to_scene", false))),
         CAMERA_KEY(null, integer("tick", 0), vector("position", "0, 2, -4"), decimal("yaw", 0), decimal("pitch", 0), decimal("roll", 0), decimal("fov", 70)),
         PLAYER_POSE("sccore:player_pose", text("role", "actor"), choice("space.kind", "scene", "world")),
         PLAYER_ANIMATION("sccore:player_animation", text("role", "actor")),
@@ -70,7 +80,12 @@ public final class CinematicEditorFields {
 
     public record Field(String key, Type type, String fallback, List<String> choices, boolean optional) {
         public String read(JsonObject object) {
+            if (key.equals("options.hud")) {
+                var legacy = get(object, "options.hide_hud");
+                if (legacy != null) return legacy.getAsBoolean() ? "hide" : "keep";
+            }
             var value = get(object, key);
+            if (value == null && key.equals("options.exit.ticks") && get(object, "options.exit") != null) return "0";
             if (value == null || value.isJsonNull()) return fallback;
             if (!value.isJsonArray()) return value.getAsString();
             var coordinates = new ArrayList<String>(3);
@@ -120,7 +135,7 @@ public final class CinematicEditorFields {
         int separator = key.indexOf('.');
         if (separator < 0) return object.get(key);
         JsonElement parent = object.get(key.substring(0, separator));
-        return parent == null ? null : parent.getAsJsonObject().get(key.substring(separator + 1));
+        return parent == null ? null : get(parent.getAsJsonObject(), key.substring(separator + 1));
     }
 
     private static void put(JsonObject object, String key, @Nullable JsonElement value) {
@@ -140,6 +155,24 @@ public final class CinematicEditorFields {
         }
         put(parent, child, value);
         if (parent.isEmpty()) object.remove(parentName);
+    }
+
+    private static Field[] withTransition(String path, CinematicTransition value, Field... base) {
+        var fields = new ArrayList<>(List.of(base));
+        fields.add(path.equals("options.exit") ? choice(path + ".effect", "move", "cut")
+                : choices(path + ".effect", CinematicTransition.Effect.values()));
+        fields.add(integer(path + ".ticks", value.ticks()));
+        fields.add(choices(path + ".curve", CinematicTransition.Curve.values()));
+        fields.add(decimal(path + ".x1", value.x1()));
+        fields.add(decimal(path + ".y1", value.y1()));
+        fields.add(decimal(path + ".x2", value.x2()));
+        fields.add(decimal(path + ".y2", value.y2()));
+        return fields.toArray(Field[]::new);
+    }
+
+    private static Field choices(String key, StringRepresentable[] values) {
+        var names = Arrays.stream(values).map(StringRepresentable::getSerializedName).toList();
+        return new Field(key, Type.CHOICE, names.getFirst(), names, false);
     }
 
     private static Field text(String key, String fallback) { return new Field(key, Type.TEXT, fallback, List.of(), fallback.isEmpty()); }

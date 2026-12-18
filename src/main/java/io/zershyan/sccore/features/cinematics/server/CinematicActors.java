@@ -123,20 +123,28 @@ final class CinematicActors {
         if (clip != null && time < clip.end()) send.accept(observer, cue(actor.player, clip, time, speed, revision, observer));
     }
 
-    @Nullable Target target(String role, double time) {
-    VirtualTrack virtualActor = virtual.get(role);
-    if (virtualActor != null) return CinematicSampler.virtualTarget(virtualActor, time, anchor);
+    boolean visible(ServerPlayer viewer, CameraTrack camera, double time) {
+        var view = CinematicSampler.view(camera, time, anchor, role -> target(role, time), target(viewer, time));
+        return view != null && loaded(viewer.serverLevel(), view.position()) && CinematicSession.sentChunk(viewer, view.position());
+    }
+
+    private @Nullable Target target(String role, double time) {
+        VirtualTrack virtualActor = virtual.get(role);
+        if (virtualActor != null) return CinematicSampler.virtualTarget(virtualActor, time, anchor);
         Entity entity = bindings.get(role);
-        if (entity == null || entity.isRemoved() || !entity.isAlive()) return null;
+        return entity == null || entity.isRemoved() || !entity.isAlive() ? null : target(entity, time);
+    }
+
+    private @Nullable Target target(Entity entity, double time) {
         if (entity instanceof Mob mob) {
             Target npc = npcs.target(mob, time);
             if (npc != null) return npc;
         }
         Actor actor = actors.get(entity.getUUID());
         Pose pose = actor == null ? null : seekPose(actor, time);
-        if (pose != null) return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, entity.getEyeHeight(), 0));
+        if (pose != null) return new Target(new CinematicAnchor(pose.position(), pose.yaw()), pose.position().add(0, entity.getEyeHeight(), 0), pose.yaw(), pose.pitch());
         float yaw = entity instanceof LivingEntity living ? living.yBodyRot : entity.getYRot();
-        return new Target(new CinematicAnchor(entity.position(), yaw), entity.getEyePosition());
+        return new Target(new CinematicAnchor(entity.position(), yaw), entity.getEyePosition(), entity.getYHeadRot(), entity.getXRot());
     }
 
     @Nullable SeekPoses planSeek(double time) {

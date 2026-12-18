@@ -7,6 +7,7 @@ import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.animation.clip.AnimationJson;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
 import io.zershyan.sccore.features.cinematics.CinematicCodecs;
+import io.zershyan.sccore.features.cinematics.CinematicVisuals;
 import io.zershyan.sccore.example.cinematics.ExampleCinematics;
 import net.minecraft.SharedConstants;
 import net.minecraft.data.CachedOutput;
@@ -24,21 +25,34 @@ import java.util.concurrent.CompletableFuture;
 public final class SCCCinematicProvider implements DataProvider {
     private final PackOutput.PathProvider files;
     private final PackOutput.PathProvider animations;
+    private final PackOutput.PathProvider shaders;
     private final PackOutput.PathProvider structures;
 
     public SCCCinematicProvider(PackOutput output) {
         files = output.createPathProvider(PackOutput.Target.DATA_PACK, "cinematics");
         animations = output.createPathProvider(PackOutput.Target.RESOURCE_PACK, "sccore/animations");
+        shaders = output.createPathProvider(PackOutput.Target.RESOURCE_PACK, "shaders/core");
         structures = output.createPathProvider(PackOutput.Target.DATA_PACK, "structure");
     }
 
     @Override
     public CompletableFuture<?> run(CachedOutput output) {
         var squat = JsonParser.parseString(AnimationJson.write(ExampleCinematics.partnerSquat()));
+        var fxaa = JsonParser.parseString("""
+                {
+                  "vertex": "blit_screen",
+                  "fragment": "%s",
+                  "samplers": [{"name": "DiffuseSampler"}],
+                  "uniforms": []
+                }
+                """.formatted(CinematicVisuals.FXAA));
         return CompletableFuture.allOf(
                 scene(output, ExampleCinematics.ID, ExampleCinematics.hall()),
                 scene(output, ExampleCinematics.P1_ID, ExampleCinematics.stage()),
                 scene(output, ExampleCinematics.PARTNER_SQUATS_ID, ExampleCinematics.partnerSquats()),
+                scene(output, ExampleCinematics.REVEAL_ID, ExampleCinematics.reveal()),
+                scene(output, ExampleCinematics.TRANSITIONS_ID, ExampleCinematics.transitions()),
+                DataProvider.saveStable(output, fxaa, shaders.json(CinematicVisuals.FXAA)),
                 DataProvider.saveStable(output, squat, animations.json(ExampleCinematics.PARTNER_SQUAT)),
                 testStructure(output));
     }

@@ -50,6 +50,7 @@ record CinematicPreviewStage(CinematicAnchor anchor, Map<String, TargetRef> bind
 
     static Target target(Entity entity, float partial) {
         float yaw = entity instanceof LivingEntity living ? Mth.rotLerp(partial, living.yBodyRotO, living.yBodyRot) : entity.getViewYRot(partial);
-        return new Target(new CinematicAnchor(entity.getPosition(partial), yaw), entity.getEyePosition(partial));
+        float headYaw = entity instanceof LivingEntity living ? Mth.rotLerp(partial, living.yHeadRotO, living.yHeadRot) : yaw;
+        return new Target(new CinematicAnchor(entity.getPosition(partial), yaw), entity.getEyePosition(partial), headYaw, Mth.lerp(partial, entity.xRotO, entity.getXRot()));
     }
 }

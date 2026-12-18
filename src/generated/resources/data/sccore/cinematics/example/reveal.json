@@ -1,0 +1,163 @@
+{
+  "duration_ticks": 240,
+  "format_version": 1,
+  "options": {
+    "enter_ticks": 20,
+    "exit": {
+      "curve": "bezier",
+      "effect": "move",
+      "ticks": 32
+    },
+    "hide_hand": false,
+    "hud": "fade",
+    "skip": "individual"
+  },
+  "tracks": [
+    {
+      "type": "sccore:camera",
+      "shots": [
+        {
+          "end": 60,
+          "perspective": "first_person",
+          "space": {
+            "kind": "actor",
+            "role": "lead"
+          },
+          "start": 0
+        },
+        {
+          "aim": {
+            "role": "lead"
+          },
+          "easing": "smoothstep",
+          "end": 160,
+          "keys": [
+            {
+              "fov": 82.0,
+              "position": [
+                0.0,
+                17.0,
+                -18.0
+              ],
+              "tick": 60
+            },
+            {
+              "fov": 82.0,
+              "position": [
+                0.0,
+                6.0,
+                -18.0
+              ],
+              "tick": 112
+            }
+          ],
+          "space": {
+            "kind": "actor",
+            "role": "lead"
+          },
+          "start": 60,
+          "transition": {
+            "curve": "bezier",
+            "effect": "move",
+            "ticks": 60,
+            "x1": 0.72,
+            "x2": 0.82,
+            "y1": 0.02
+          }
+        },
+        {
+          "aim": {
+            "role": "lead"
+          },
+          "end": 240,
+          "keys": [
+            {
+              "fov": 42.0,
+              "position": [
+                1.18,
+                1.65,
+                0.68
+              ],
+              "tick": 160
+            }
+          ],
+          "space": {
+            "kind": "actor",
+            "role": "lead"
+          },
+          "start": 160,
+          "transition": {
+            "effect": "move",
+            "ticks": 44
+          }
+        }
+      ]
+    },
+    {
+      "type": "sccore:player_pose",
+      "keys": [
+        {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "tick": 0
+        },
+        {
+          "pitch": -12.0,
+          "position": [
+            0.0,
+            0.0,
+            4.0
+          ],
+          "tick": 48
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            4.0
+          ],
+          "tick": 110
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            3.6
+          ],
+          "tick": 120
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            0.4
+          ],
+          "tick": 144
+        },
+        {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "tick": 154
+        }
+      ],
+      "role": "lead"
+    },
+    {
+      "type": "sccore:player_animation",
+      "clips": [
+        {
+          "animation": "sccore:waltz_gentleman",
+          "end": 159,
+          "start": 78
+        }
+      ],
+      "role": "lead"
+    }
+  ]
+}

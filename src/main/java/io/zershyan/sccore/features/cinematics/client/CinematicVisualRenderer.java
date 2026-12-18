@@ -1,5 +1,6 @@
 package io.zershyan.sccore.features.cinematics.client;
 
+import io.zershyan.sccore.features.cinematics.CinematicPresentation;
 import io.zershyan.sccore.features.cinematics.CinematicVisuals;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -9,24 +10,35 @@ import net.minecraft.network.chat.Component;
 public final class CinematicVisualRenderer {
     private static final int BLACK = 0xff000000;
 
+    static int matte(GuiGraphics graphics, CinematicPresentation presentation, double time, double remaining) {
+        int width = graphics.guiWidth();
+        int height = graphics.guiHeight();
+        int bar = presentation.barHeight(width, height, time, remaining);
+        if (bar > 0) {
+            graphics.fill(0, 0, width, bar, -1, BLACK);
+            graphics.fill(0, height - bar, width, height, -1, BLACK);
+            CinematicController.INSTANCE.noteVisual("黑边");
+        }
+        return bar;
+    }
+
     public static void render(GuiGraphics graphics, DeltaTracker tracker) {
         var controller = CinematicController.INSTANCE;
-        var track = controller.visuals();
-        if (track == null) return;
-        double time = controller.visualTime(tracker.getGameTimeDeltaPartialTick(true));
+        var presentation = controller.presentation();
+        if (presentation == null) return;
+        int bar = CinematicCompositor.finishHud(graphics, presentation.framing().hud());
+        var track = presentation.visuals();
+        float partial = tracker.getGameTimeDeltaPartialTick(true);
+        double time = controller.returning() ? presentation.duration() : controller.visualTime(partial);
         var overlay = CinematicVisuals.overlay(track, time);
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
-        int bar = overlay == null ? 0 : Math.round(overlay.letterbox() * height);
-        if (bar > 0) {
-            graphics.fill(0, 0, width, bar, BLACK);
-            graphics.fill(0, height - bar, width, height, BLACK);
-            controller.noteVisual("黑边");
-        }
         if (overlay != null && overlay.fade() > 0) {
-            graphics.fill(0, 0, width, height, Math.round(255 * overlay.fade()) << 24);
+            int alpha = (int) Math.round(255 * overlay.fade() * (1 - controller.returnProgress(partial)));
+            graphics.fill(0, 0, width, height, alpha << 24);
             controller.noteVisual("淡入淡出");
         }
+        if (controller.returning()) return;
         var subtitle = CinematicVisuals.subtitle(track, time);
         if (subtitle != null) {
             var font = Minecraft.getInstance().font;

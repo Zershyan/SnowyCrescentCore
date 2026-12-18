@@ -1,0 +1,115 @@
+{
+  "duration_ticks": 360,
+  "format_version": 1,
+  "tracks": [
+    {
+      "type": "sccore:camera",
+      "shots": [
+        {
+          "end": 30,
+          "perspective": "first_person",
+          "start": 0
+        },
+        {
+          "end": 60,
+          "perspective": "third_person_front",
+          "start": 30,
+          "transition": {
+            "effect": "dissolve",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 90,
+          "perspective": "third_person_back",
+          "start": 60,
+          "transition": {
+            "effect": "fade_black",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 120,
+          "perspective": "third_person_front",
+          "start": 90,
+          "transition": {
+            "effect": "fade_white",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 150,
+          "perspective": "third_person_back",
+          "start": 120,
+          "transition": {
+            "effect": "push_left",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 180,
+          "perspective": "third_person_front",
+          "start": 150,
+          "transition": {
+            "effect": "push_right",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 210,
+          "perspective": "third_person_back",
+          "start": 180,
+          "transition": {
+            "effect": "push_up",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 240,
+          "perspective": "third_person_front",
+          "start": 210,
+          "transition": {
+            "effect": "push_down",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 270,
+          "perspective": "third_person_back",
+          "start": 240,
+          "transition": {
+            "effect": "wipe_left",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 300,
+          "perspective": "third_person_front",
+          "start": 270,
+          "transition": {
+            "effect": "wipe_right",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 330,
+          "perspective": "third_person_back",
+          "start": 300,
+          "transition": {
+            "effect": "wipe_up",
+            "ticks": 20
+          }
+        },
+        {
+          "end": 360,
+          "perspective": "third_person_front",
+          "start": 330,
+          "transition": {
+            "effect": "wipe_down",
+            "ticks": 20
+          }
+        }
+      ]
+    }
+  ]
+}

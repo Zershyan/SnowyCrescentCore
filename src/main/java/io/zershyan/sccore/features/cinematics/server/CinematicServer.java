@@ -168,9 +168,7 @@ public final class CinematicServer implements CinematicApi {
         }
         var presentation = CinematicPresentation.of(scene, targets);
         var actors = new CinematicActors(scene, request.anchor(), targets, npcActions);
-        var first = CinematicSampler.view(presentation.camera(), 0, request.anchor(), role -> actors.target(role, 0));
-        if (first == null || !CinematicActors.loaded(level, first.position()) || !actors.validStage()
-                || viewers.values().stream().anyMatch(viewer -> !CinematicSession.sentChunk(viewer, first.position()))) {
+        if (!actors.validStage() || viewers.values().stream().anyMatch(viewer -> !actors.visible(viewer, presentation.camera(), 0))) {
             return reject(Failure.OUTSIDE_STAGE, request.sceneId());
         }
         byte[] encoded = CinematicJson.write(CinematicPresentation.CODEC, presentation);

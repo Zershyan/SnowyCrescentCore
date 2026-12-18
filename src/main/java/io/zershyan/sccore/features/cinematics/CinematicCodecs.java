@@ -5,6 +5,12 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming.Aspect;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming.Hud;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Curve;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Effect;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.*;
 import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack;
@@ -26,8 +32,33 @@ public final class CinematicCodecs {
 
     private static final Codec<String> ROLE = Codec.STRING.validate(role -> CinematicValidation.validRole(role)
             ? DataResult.success(role) : DataResult.error(() -> "无效的角色名: " + role));
+    private static final Codec<CinematicTransition> TRANSITION = RecordCodecBuilder.create(instance -> instance.group(
+            StringRepresentable.fromEnum(Effect::values).fieldOf("effect").forGetter(CinematicTransition::effect),
+            Codec.INT.optionalFieldOf("ticks", 0).forGetter(CinematicTransition::ticks),
+            StringRepresentable.fromEnum(Curve::values).optionalFieldOf("curve", Curve.SMOOTHSTEP).forGetter(CinematicTransition::curve),
+            Codec.DOUBLE.optionalFieldOf("x1", .42).forGetter(CinematicTransition::x1),
+            Codec.DOUBLE.optionalFieldOf("y1", 0d).forGetter(CinematicTransition::y1),
+            Codec.DOUBLE.optionalFieldOf("x2", .58).forGetter(CinematicTransition::x2),
+            Codec.DOUBLE.optionalFieldOf("y2", 1d).forGetter(CinematicTransition::y2)
+    ).apply(instance, CinematicTransition::new));
+
+    static final MapCodec<CinematicFraming> FRAMING = RecordCodecBuilder.mapCodec(instance -> instance.group(
+            StringRepresentable.fromEnum(Aspect::values).optionalFieldOf("aspect", CinematicFraming.DEFAULT.aspect()).forGetter(CinematicFraming::aspect),
+            StringRepresentable.fromEnum(Hud::values).optionalFieldOf("hud").forGetter(frame -> switch (frame.hud()) {
+                case HIDE, KEEP -> Optional.empty();
+                default -> Optional.of(frame.hud());
+            }),
+            Codec.BOOL.optionalFieldOf("hide_hud").forGetter(frame -> switch (frame.hud()) {
+                case HIDE, KEEP -> Optional.of(frame.hud() == Hud.HIDE);
+                default -> Optional.empty();
+            }),
+            Codec.INT.optionalFieldOf("enter_ticks", CinematicFraming.DEFAULT.enterTicks()).forGetter(CinematicFraming::enterTicks),
+            TRANSITION.optionalFieldOf("exit", CinematicTransition.RETURN).forGetter(CinematicFraming::exit)
+    ).apply(instance, (aspect, hud, hide, enter, exit) -> new CinematicFraming(aspect,
+            hide.map(value -> value ? Hud.HIDE : Hud.KEEP).orElse(hud.orElse(CinematicFraming.DEFAULT.hud())), enter, exit)));
+
     private static final Codec<Options> OPTIONS = RecordCodecBuilder.create(instance -> instance.group(
-            Codec.BOOL.optionalFieldOf("hide_hud", false).forGetter(Options::hideHud),
+            FRAMING.forGetter(Options::framing),
             Codec.BOOL.optionalFieldOf("hide_hand", true).forGetter(Options::hideHand),
             Codec.BOOL.optionalFieldOf("restore_actor_pose", true).forGetter(Options::restoreActorPose),
             StringRepresentable.fromEnum(SkipMode::values).optionalFieldOf("skip", SkipMode.DISABLED).forGetter(Options::skipMode)
@@ -73,9 +104,11 @@ public final class CinematicCodecs {
             StringRepresentable.fromEnum(Interpolation::values).optionalFieldOf("interpolation", Interpolation.LINEAR).forGetter(Shot::interpolation),
             StringRepresentable.fromEnum(Easing::values).optionalFieldOf("easing", Easing.LINEAR).forGetter(Shot::easing),
             AIM.optionalFieldOf("aim").forGetter(shot -> Optional.ofNullable(shot.aim())),
-            CAMERA_KEY.listOf(1, CinematicValidation.MAX_KEYS).fieldOf("keys").forGetter(Shot::keys)
-    ).apply(instance, (start, end, space, interpolation, easing, aim, keys) ->
-            new Shot(start, end, space, interpolation, easing, aim.orElse(null), keys)));
+            CAMERA_KEY.listOf(0, CinematicValidation.MAX_KEYS).optionalFieldOf("keys", List.of()).forGetter(Shot::keys),
+            StringRepresentable.fromEnum(Perspective::values).optionalFieldOf("perspective", Perspective.CAMERA).forGetter(Shot::perspective),
+            TRANSITION.optionalFieldOf("transition", CinematicTransition.CUT).forGetter(Shot::transition)
+    ).apply(instance, (start, end, space, interpolation, easing, aim, keys, perspective, transition) ->
+            new Shot(start, end, space, interpolation, easing, aim.orElse(null), keys, perspective, transition)));
 
     public static final MapCodec<CameraTrack> CAMERA = SHOT.listOf(1, CinematicValidation.MAX_SHOTS).fieldOf("shots")
             .xmap(CameraTrack::new, CameraTrack::shots);

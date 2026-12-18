@@ -5,25 +5,34 @@ import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.clip.AnimationJson;
 import io.zershyan.sccore.api.cinematics.scene.CinematicAnchor;
+import io.zershyan.sccore.api.cinematics.scene.CinematicFraming;
 import io.zershyan.sccore.api.cinematics.CinematicApi;
 import io.zershyan.sccore.api.cinematics.npc.CinematicNpcAction;
-import io.zershyan.sccore.features.cinematics.CinematicPresentation;
-import io.zershyan.sccore.features.cinematics.CinematicVisuals;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene;
 import io.zershyan.sccore.api.cinematics.scene.CinematicScene.*;
 import io.zershyan.sccore.api.cinematics.scene.CinematicSceneJson;
+import io.zershyan.sccore.api.cinematics.scene.CinematicVisualTrack;
 import io.zershyan.sccore.features.cinematics.CinematicClock;
 import io.zershyan.sccore.features.cinematics.CinematicCodecs;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Curve;
+import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Effect;
 import io.zershyan.sccore.features.cinematics.CinematicJson;
+import io.zershyan.sccore.features.cinematics.CinematicPoseBuffer;
+import io.zershyan.sccore.features.cinematics.CinematicPresentation;
+import io.zershyan.sccore.features.cinematics.CinematicVisuals;
+import io.zershyan.sccore.features.cinematics.CinematicSampler.Pose;
 import io.zershyan.sccore.features.cinematics.CinematicSampler;
 import io.zershyan.sccore.features.cinematics.CinematicValidation;
 import io.zershyan.sccore.example.cinematics.ExampleCinematics;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
+import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.ActorPose;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.Clock;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets.ToClient;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.util.Mth;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
@@ -46,7 +55,6 @@ public final class CinematicGameTests {
 
     private CinematicGameTests() {
     }
-
 
     @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
     public static void sceneRoundTrip(GameTestHelper test) {
@@ -79,6 +87,186 @@ public final class CinematicGameTests {
                 new CameraKey(0, Vec3.ZERO, 179, 0, 0, 60), new CameraKey(10, Vec3.ZERO, -179, 0, 0, 70)))));
         var midpoint = Objects.requireNonNull(CinematicSampler.view(yawCamera, 5, anchor, role -> null));
         test.assertTrue(Math.abs(midpoint.yaw()) == 180 && midpoint.fov() == 65, "角度须走最短弧，FOV 须独立插值");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void perspectiveAndReturn(GameTestHelper test) {
+        var scene = ExampleCinematics.reveal();
+        var camera = CinematicSampler.camera(scene);
+        var subject = new CinematicSampler.Target(CinematicAnchor.WORLD, new Vec3(0, 1.6, 0), 20, -12);
+        CinematicSampler.Targets targets = role -> "lead".equals(role) ? subject : null;
+        var first = Objects.requireNonNull(CinematicSampler.view(camera, 55, CinematicAnchor.WORLD, targets));
+        var start = Objects.requireNonNull(CinematicSampler.view(camera, 60, CinematicAnchor.WORLD, targets));
+        var mid = Objects.requireNonNull(CinematicSampler.view(camera, 90.5, CinematicAnchor.WORLD, targets));
+        var far = Objects.requireNonNull(CinematicSampler.view(camera, 120, CinematicAnchor.WORLD, targets));
+        test.assertTrue("lead".equals(first.eyeRole()) && first.position().equals(subject.eyes()) && first.yaw() == 20 && first.pitch() == -12,
+                "第一人称必须取头部而非身体方向");
+        test.assertTrue(start.position().equals(first.position()) && start.pitch() == first.pitch() && start.fov() == first.fov(), "平滑切换首帧不得跳变");
+        test.assertTrue(mid.position().z < 0 && mid.position().z > -9 && mid.fov() > 70 && mid.fov() < 76 && mid.eyeRole() == null,
+                "慢起步贝塞尔必须按横坐标求参并插值视场角");
+        test.assertTrue(far.position().equals(new Vec3(0, 6, -18)) && far.fov() == 82, "远景需准确到达终点");
+        test.assertValueEqual(CinematicSampler.view(camera, 90.5, CinematicAnchor.WORLD, targets), mid, "倒带再定位应得到完全相同的运镜");
+        var close = Objects.requireNonNull(CinematicSampler.view(camera, 235, CinematicAnchor.WORLD, targets));
+        var head = new CinematicSampler.View(0, new Vec3(-.12, 1.59, 1.08), 180, 8, 2, 70, "lead");
+        var blend = new CinematicSampler.CameraBlend();
+        var last = head;
+        for (int i = 0; i <= 240; i++) {
+            var frame = Objects.requireNonNull(CinematicSampler.frame(camera, 60 + i * .25, CinematicAnchor.WORLD, targets, null));
+            var sample = blend.compose(frame, last, frame.to());
+            test.assertTrue(sample.position().distanceTo(last.position()) < .22 && Math.abs(Mth.wrapDegrees(sample.yaw() - last.yaw())) < 2,
+                    "脱离真实头部时位置或角度跳变：" + i);
+            double travel = sample.position().distanceTo(head.position());
+            if (travel < .75) test.assertTrue("lead".equals(sample.eyeRole()), "镜头尚未越过头部时不能绘制头模");
+            if (travel > 1) test.assertTrue(sample.eyeRole() == null, "镜头离开角色后应显示完整模型");
+            last = sample;
+        }
+        var orbit = Objects.requireNonNull(CinematicSampler.view(camera, 184, CinematicAnchor.WORLD, targets));
+        var direction = subject.eyes().subtract(orbit.position()).normalize();
+        test.assertTrue(direction.dot(Vec3.directionFromRotation(orbit.pitch(), orbit.yaw())) > .999, "共享注视点的两镜过渡时主体应留在画面中心");
+        test.assertTrue(close.position().distanceTo(subject.eyes()) < 1.4 && close.fov() == 42, "定格在主角侧脸");
+        var lead = scene.tracks().stream().filter(PoseTrack.class::isInstance).map(PoseTrack.class::cast).findFirst().orElseThrow();
+        var pose = Objects.requireNonNull(CinematicSampler.pose(lead, 160, CinematicAnchor.WORLD));
+        test.assertTrue(pose.position().equals(Vec3.ZERO), "示例须在侧脸镜头前归位，避免服务端恢复位置时主角消失");
+        var back = new CinematicSampler.View(-1, new Vec3(4, 5, 6), -179, -30, -15, 95);
+        var from = new CinematicSampler.View(0, Vec3.ZERO, 179, 30, 15, 45);
+        var blended = new CinematicSampler.CameraFrame(from, back, .5, null).sample();
+        test.assertTrue(Math.abs(blended.yaw()) == 180 && blended.pitch() == 0 && blended.roll() == 0 && blended.fov() == 70
+                && blended.position().equals(back.position().scale(.5)), "回镜应同时移动、按最短弧转向并恢复 FOV");
+        var forward = new CinematicSampler.View(1, Vec3.ZERO, 0, 0, 0, 70);
+        var turning = new CinematicSampler.View(-1, Vec3.ZERO, 179, 0, 0, 70);
+        var left = blend.compose(new CinematicSampler.CameraFrame(forward, turning, .49, null), forward, turning);
+        var right = blend.compose(new CinematicSampler.CameraFrame(forward, back, .51, null), left, back);
+        test.assertTrue(Math.abs(right.yaw() - left.yaw()) < 5, "回镜目标越过正后方时不能反向跳转");
+        var viewer = CinematicSampler.camera(ExampleCinematics.transitions());
+        test.assertTrue(CinematicSampler.view(viewer, 1, CinematicAnchor.WORLD, targets) == null, "没有观众不能退回世界原点");
+        var pov = Objects.requireNonNull(CinematicSampler.view(viewer, 1, CinematicAnchor.WORLD, targets, subject));
+        var front = Objects.requireNonNull(CinematicSampler.view(viewer, 30, CinematicAnchor.WORLD, targets, subject));
+        var rear = Objects.requireNonNull(CinematicSampler.view(viewer, 60, CinematicAnchor.WORLD, targets, subject));
+        test.assertTrue("".equals(pov.eyeRole()) && front.pitch() == 12 && rear.pitch() == -12 && Math.abs(front.yaw() - rear.yaw()) == 180
+                && Math.abs(front.position().distanceTo(rear.position()) - 8) < .001, "观众的第一人称、第三人称正反面须区分");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void thirdPersonOrbit(GameTestHelper test) {
+        var eyes = new Vec3(0, 1.62, 0);
+        var viewer = new CinematicSampler.Target(CinematicAnchor.WORLD, eyes, 15, -12);
+        var track = new CameraTrack(List.of(
+                new Shot(0, 20, Space.SCENE, Perspective.THIRD_PERSON_FRONT, CinematicTransition.CUT),
+                new Shot(20, 40, Space.SCENE, Perspective.THIRD_PERSON_BACK, CinematicTransition.RETURN)));
+        var front = Objects.requireNonNull(CinematicSampler.view(track, 0, CinematicAnchor.WORLD, role -> null, viewer));
+        var rear = Objects.requireNonNull(CinematicSampler.view(track, 39, CinematicAnchor.WORLD, role -> null, viewer));
+        var focus = Objects.requireNonNull(front.focusOn(eyes));
+        var nextEyes = eyes.add(1, 0, 0);
+        var back = new CinematicSampler.View(-1, rear.position().add(1, 0, 0), rear.yaw(), rear.pitch(), 0, 70);
+        for (int i = 0; i <= 64; i++) {
+            double t = i / 64d;
+            var shot = Objects.requireNonNull(CinematicSampler.view(track, 20 + 16 * t, CinematicAnchor.WORLD, role -> null, viewer));
+            var returning = CinematicSampler.CameraFrame.returning(front, back, t, focus, nextEyes).sample();
+            test.assertTrue(Math.abs(shot.position().distanceTo(eyes) - 4) < 1e-5, "第三人称正反切换不得穿过头部");
+            test.assertTrue(Math.abs(returning.position().distanceTo(eyes.lerp(nextEyes, t)) - 4) < 1e-5, "回镜时须跟随移动的观众绕行");
+        }
+        var eye = new CinematicSampler.View(-1, eyes, 0, 0, 0, 70, "");
+        var side = new CinematicSampler.View(0, eyes.add(1.4, 0, 0), 90, 0, 0, 42);
+        var behind = new CinematicSampler.View(0, eyes.add(0, 0, -1.4), 0, 0, 0, 70);
+        test.assertTrue(CinematicSampler.CameraFrame.returning(side, eye, .5, eyes, eyes).sample().eyeRole() == null
+                && "".equals(CinematicSampler.CameraFrame.returning(behind, eye, .5, eyes, eyes).sample().eyeRole()),
+                "回镜须保留尚未出画的侧脸，但从脑后接近时应先隐藏头模");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void cinematicFramingAndTransitions(GameTestHelper test) throws IOException {
+        var framing = Options.DEFAULT.framing();
+        test.assertTrue(framing.hud() == CinematicFraming.Hud.FADE && framing.aspect() == CinematicFraming.Aspect.SCOPE,
+                "未配置时使用电影宽屏和 HUD 渐隐");
+        test.assertTrue(CinematicFraming.Aspect.WIDE.barHeight(1600, 1000) == 50 && CinematicFraming.Aspect.WIDE.barHeight(2560, 1080) == 0
+                && CinematicFraming.Aspect.NATIVE.barHeight(1600, 1000) == 0, "16:10 到 16:9 每侧 50 像素，超宽屏不得产生负黑边");
+        test.assertTrue(framing.entrance(0) == 0 && framing.entrance(8) == .5 && framing.entrance(16) == 1, "黑边入场应连续");
+        for (Curve curve : Curve.values()) {
+            var transition = new CinematicTransition(Effect.MOVE, 20, curve);
+            test.assertTrue(transition.progress(0) == 0 && transition.progress(20) == 1
+                    && transition.progress(4) < transition.progress(4.5) && transition.progress(4.5) < transition.progress(19), "曲线进度无效：" + curve);
+        }
+        var server = Objects.requireNonNull(CinematicServer.get(test.getLevel().getServer()));
+        var gallery = ExampleCinematics.transitions();
+        test.assertValueEqual(server.catalog().find(SCCore.id(ExampleCinematics.TRANSITIONS_ID)), gallery, "转场示例必须由资源真实加载");
+        test.assertValueEqual(server.catalog().find(SCCore.id(ExampleCinematics.REVEAL_ID)), ExampleCinematics.reveal(), "回镜示例必须由资源真实加载");
+        long effects = CinematicSampler.camera(gallery).shots().stream().map(shot -> shot.transition().effect()).filter(Effect::composite).distinct().count();
+        test.assertTrue(effects == 11, "必须包含全部 11 种合成转场");
+        for (var hud : CinematicFraming.Hud.values()) {
+            var frame = new CinematicFraming(CinematicFraming.Aspect.WIDE, hud, 12, new CinematicTransition(Effect.MOVE, 30, Curve.BEZIER, .3, .1, .7, .9));
+            var scene = new CinematicScene(gallery.durationTicks(), new Options(frame, false, false, SkipMode.DISABLED), gallery.tracks());
+            var presentation = CinematicPresentation.of(scene, Map.of());
+            test.assertValueEqual(CinematicJson.read(CinematicPresentation.CODEC, CinematicJson.write(CinematicPresentation.CODEC, presentation)),
+                    presentation, "网络表现往返必须保留转场、HUD 和回镜参数");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void preserveLegacyFraming(GameTestHelper test) {
+        var doc = CinematicSceneJson.fromScene(ExampleCinematics.hall()).json();
+        var options = doc.getAsJsonObject("options");
+        options.addProperty("hud", "fade");
+        for (boolean hidden : List.of(false, true)) {
+            options.addProperty("hide_hud", hidden);
+            var hud = CinematicSceneJson.fromJson(doc).scene().options().framing().hud();
+            test.assertTrue(hud == (hidden ? CinematicFraming.Hud.HIDE : CinematicFraming.Hud.KEEP), "旧场景显式指定的 HUD 不得变成渐隐");
+        }
+        options.remove("hud");
+        options.remove("hide_hud");
+        test.assertValueEqual(CinematicSceneJson.fromJson(doc).scene().options().framing(), CinematicFraming.DEFAULT, "未配置时应使用默认画幅和渐隐");
+        var manual = new CinematicVisualTrack(List.of(new CinematicVisualTrack.OverlayKey(20, .1f, 0)),
+                List.of(), List.of(), List.of(), List.of(), List.of());
+        var scene = CinematicScene.builder(360).track(CinematicSampler.camera(ExampleCinematics.transitions())).track(manual).build();
+        var view = CinematicPresentation.of(scene, Map.of());
+        test.assertTrue(view.barHeight(1600, 1000, 16, 1) == 0 && view.barHeight(1600, 1000, 20, 1) == 100
+                && view.barHeight(1600, 1000, 360, .5) == 50, "手动画幅首帧之前不得插入默认黑边，退场须与回镜同步");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void smoothActorPoseStream(GameTestHelper test) {
+        var current = new Pose(Vec3.ZERO, 179, 0);
+        var motion = new CinematicPoseBuffer(current, new ActorPose(new Pose(new Vec3(0, 0, 1), -179, 4), true, 4));
+        test.assertValueEqual(motion.advance(), current, "收包刻只建立起点");
+        var arrivals = Map.of(3, 8, 9, 12, 12, 16);
+        for (int i = 1; i <= 16; i++) {
+            var end = arrivals.get(i);
+            if (end != null) {
+                motion.receive(current, new ActorPose(new Pose(new Vec3(0, 0, end * .25), -181 + end * .5f, end), true, 4));
+            }
+            current = motion.advance();
+            test.assertTrue(current.position().z == i * .25 && current.pitch() == i && Mth.wrapDegrees(current.yaw() - 179 - i * .5f) == 0,
+                    "连续位姿每刻应等距且按最短弧转动：" + i);
+        }
+        test.assertValueEqual(motion.advance(), current, "失去后续位姿时应停在已知终点");
+        motion.receive(current, new ActorPose(new Pose(new Vec3(0, 0, 5), 0, 0), true, 4));
+        motion.advance();
+        var seek = new ActorPose(new Pose(Vec3.ZERO, 0, 0), false, 0);
+        motion.receive(current, seek);
+        test.assertTrue(motion.advance().equals(seek.pose()) && !motion.onGround(), "主动定位应丢弃插值段并立即落位");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = TEMPLATE)
+    public static void periodicClockCorrectionIsContinuous(GameTestHelper test) {
+        var clock = new CinematicClock();
+        clock.synchronize(0, 10, 1, 0);
+        clock.synchronize(0, 15, 1, 0);
+        for (int i = 0; i < 36; i++) {
+            double boundary = clock.elapsed(1);
+            double rate = boundary - clock.elapsed(0);
+            clock.advance();
+            double nextRate = clock.elapsed(1) - clock.elapsed(0);
+            test.assertTrue(Math.abs(boundary - clock.elapsed(0)) < 1e-8 && Math.abs(nextRate - rate) < .07 && nextRate > 0,
+                    "周期对时不能瞬移、倒退或突变速率");
+        }
+        test.assertTrue(Math.abs(clock.elapsed(0) - 51) < .1, "软校时须收敛到服务端时间");
+        clock.synchronize(1, 3, 0, 0);
+        test.assertTrue(clock.elapsed(.9f) == 3, "主动定位和暂停不可被平滑推迟");
         test.succeed();
     }
 

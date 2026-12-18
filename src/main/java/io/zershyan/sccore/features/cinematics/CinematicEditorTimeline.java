@@ -155,6 +155,17 @@ public final class CinematicEditorTimeline {
         var kind = kind(scene, ref);
         int previousEnd = kind == Kind.SHOT ? value(item, "end") : -1;
         for (var field : kind.fields()) if (values.containsKey(field.key())) field.write(item, values.get(field.key()));
+        if (kind == Kind.SCENE && values.containsKey("options.hud")) item.getAsJsonObject("options").remove("hide_hud");
+        if (kind == Kind.SHOT && "camera".equals(values.get("perspective"))) {
+            var keys = item.getAsJsonArray("keys");
+            if (keys == null || keys.isEmpty()) {
+                var first = Kind.CAMERA_KEY.defaults();
+                first.addProperty("tick", value(item, "start"));
+                var path = new JsonArray();
+                path.add(first);
+                item.add("keys", path);
+            }
+        }
         if (kind == Kind.SHOT) relabelEndKey(item, previousEnd, value(item, "end"));
         if (kind == Kind.SHOT && item.has("aim")) {
             var aim = item.getAsJsonObject("aim");
@@ -198,13 +209,14 @@ public final class CinematicEditorTimeline {
 
     private static void relabelEndKey(JsonObject shot, int previous, int tick) {
         var keys = shot.getAsJsonArray("keys");
-        if (keys.size() <= 1 || previous == tick) return;
+        if (keys == null || keys.size() <= 1 || previous == tick) return;
         var last = keys.get(keys.size() - 1).getAsJsonObject();
         if (value(last, "tick") == previous) last.addProperty("tick", tick);
     }
 
     private static void relabelFirstKey(JsonObject shot, int tick) {
-        shot.getAsJsonArray("keys").get(0).getAsJsonObject().addProperty("tick", tick);
+        var keys = shot.getAsJsonArray("keys");
+        if (keys != null && !keys.isEmpty()) keys.get(0).getAsJsonObject().addProperty("tick", tick);
     }
 
     private static JsonObject findCamera(JsonObject scene) {
@@ -275,27 +287,11 @@ public final class CinematicEditorTimeline {
             int end = value(shot, "end");
             if (tick <= value(shot, "start") || tick >= end) continue;
             var next = shot.deepCopy();
-            var left = new JsonArray();
-            var right = new JsonArray();
-            JsonElement boundary = null;
-            for (var element : shot.getAsJsonArray("keys")) {
-                int at = value(element.getAsJsonObject(), "tick");
-                if (at < tick) left.add(element);
-                else if (at > tick) right.add(element);
-                else boundary = element;
-            }
-            if (boundary == null) {
-                var sampled = CinematicSampler.cameraKey(CinematicCodecs.SHOT.parse(JsonOps.INSTANCE, shot).getOrThrow(), tick);
-                boundary = CinematicCodecs.CAMERA_KEY.encodeStart(JsonOps.INSTANCE, sampled).getOrThrow();
-            }
-            var nextKeys = new JsonArray();
-            nextKeys.add(boundary.deepCopy());
-            nextKeys.addAll(right);
-            left.add(boundary);
+            next.remove("transition");
+            var keys = shot.getAsJsonArray("keys");
+            if (keys != null && !keys.isEmpty()) splitKeys(shot, next, keys, tick);
             shot.addProperty("end", tick);
-            shot.add("keys", left);
             next.addProperty("start", tick);
-            next.add("keys", nextKeys);
             var rebuilt = new JsonArray();
             for (int j = 0; j < shots.size(); j++) {
                 rebuilt.add(shots.get(j));
@@ -305,6 +301,28 @@ public final class CinematicEditorTimeline {
             return Ref.shot(index, i + 1);
         }
         throw new IllegalArgumentException("start");
+    }
+
+    private static void splitKeys(JsonObject shot, JsonObject next, JsonArray keys, int tick) {
+        var left = new JsonArray();
+        var right = new JsonArray();
+        JsonElement boundary = null;
+        for (var element : keys) {
+            int at = value(element.getAsJsonObject(), "tick");
+            if (at < tick) left.add(element);
+            else if (at > tick) right.add(element);
+            else boundary = element;
+        }
+        if (boundary == null) {
+            var sampled = CinematicSampler.cameraKey(CinematicCodecs.SHOT.parse(JsonOps.INSTANCE, shot).getOrThrow(), tick);
+            boundary = CinematicCodecs.CAMERA_KEY.encodeStart(JsonOps.INSTANCE, sampled).getOrThrow();
+        }
+        var nextKeys = new JsonArray();
+        nextKeys.add(boundary.deepCopy());
+        nextKeys.addAll(right);
+        left.add(boundary);
+        shot.add("keys", left);
+        next.add("keys", nextKeys);
     }
 
     public static Ref remove(JsonObject scene, Ref ref) {
@@ -321,6 +339,7 @@ public final class CinematicEditorTimeline {
             if (ref.index > 0) items.get(ref.index - 1).getAsJsonObject().addProperty("end", value(shot, "end"));
             else {
                 var next = items.get(1).getAsJsonObject();
+                next.remove("transition");
                 next.addProperty("start", 0);
                 relabelFirstKey(next, 0);
             }
