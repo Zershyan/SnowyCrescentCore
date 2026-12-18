@@ -5,6 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.features.animation.client.vanilla.VanillaAnimation;
 import io.zershyan.sccore.features.animation.client.vanilla.VanillaPose;
+import io.zershyan.sccore.features.hitbox.PlayerBody;
+import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -38,6 +40,9 @@ public abstract class MixinLivingEntityRenderer {
     private void sccore$root(LivingEntity entity, float yaw, float partial, PoseStack stack, MultiBufferSource buffers,
                              int light, CallbackInfo ci) {
         var frame = VanillaAnimation.current();
+        if (entity instanceof AbstractClientPlayer player && model instanceof PlayerModel<?> body && !body.young) {
+            ClientBody.prepare(player, body, stack, frame == null ? PlayerBody.REST : frame.pose(), partial);
+        }
         if (frame != null) frame.root(stack);
     }
 

@@ -172,6 +172,7 @@
   "cinematic.sccore.editor.result.io_failed": "托管包写入或恢复失败，请检查服务端日志。",
   "cinematic.sccore.editor.result.not_found": "找不到场景：%s。",
   "cinematic.sccore.editor.result.ok": "已发布并热重载 %s。",
+  "cinematic.sccore.editor.result.protocol": "过场编辑器要求客户端和服务端版本一致。",
   "cinematic.sccore.editor.result.reload_failed": "重载失败，已恢复原版本。",
   "cinematic.sccore.editor.result.too_large": "场景太大：%s。",
   "cinematic.sccore.editor.result.upload_ready": "正在上传场景…",

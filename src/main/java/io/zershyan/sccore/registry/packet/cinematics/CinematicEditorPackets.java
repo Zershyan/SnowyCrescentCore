@@ -21,13 +21,15 @@ public final class CinematicEditorPackets {
     public static final int MAX_ID = 160;
     public static final int MAX_DETAIL = 240;
     public static final int LEASE_TICKS = 1_200;
+    private static final String PROTOCOL_VERSION = "2";
+    private static final String CHANNEL_PREFIX = "cg/editor/v" + PROTOCOL_VERSION + "/";
     private static Consumer<Reply> client = ignored -> {};
 
     private CinematicEditorPackets() {
     }
 
     public static void doRegister(PayloadRegistrar registrar) {
-        var editor = registrar.versioned("1").optional();
+        var editor = registrar.versioned(PROTOCOL_VERSION).optional();
         editor.playToServer(Request.TYPE, Request.CODEC, Request::handle);
         editor.playToClient(Reply.TYPE, Reply.CODEC, Reply::handle);
     }
@@ -41,7 +43,7 @@ public final class CinematicEditorPackets {
     }
 
     public record Request(UUID session, int number, Operation operation) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(SCCore.id("cg/editor/request"));
+        public static final Type<Request> TYPE = new Type<>(SCCore.id(CHANNEL_PREFIX + "request"));
         public static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.of(Request::write, Request::read);
 
         @Override
@@ -109,7 +111,7 @@ public final class CinematicEditorPackets {
     public record Close() implements Operation {}
 
     public record Reply(UUID session, int number, Message message) implements CustomPacketPayload {
-        public static final Type<Reply> TYPE = new Type<>(SCCore.id("cg/editor/reply"));
+        public static final Type<Reply> TYPE = new Type<>(SCCore.id(CHANNEL_PREFIX + "reply"));
         public static final StreamCodec<FriendlyByteBuf, Reply> CODEC = StreamCodec.of(Reply::write, Reply::read);
 
         @Override

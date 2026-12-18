@@ -38,8 +38,13 @@ public final class CinematicEditorServer {
 
     public static int open(CommandSourceStack source, ServerPlayer player) {
         var cinematics = CinematicServer.get(source.getServer());
-        if (cinematics == null || !canEdit(player) || !CinematicEditorPackets.available(player)) {
+        if (cinematics == null || !canEdit(player)) {
             source.sendFailure(Component.translatable("cinematic.sccore.editor.result.denied"));
+            return 0;
+        }
+        if (!CinematicEditorPackets.available(player)) {
+            source.sendFailure(Component.translatableWithFallback("cinematic.sccore.editor.result.protocol",
+                    "The cinematic editor requires matching client and server versions."));
             return 0;
         }
         if (CinematicServer.locked(player)) {

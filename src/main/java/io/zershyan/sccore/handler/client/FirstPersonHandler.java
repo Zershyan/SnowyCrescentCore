@@ -2,6 +2,7 @@ package io.zershyan.sccore.handler.client;
 
 import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
+import io.zershyan.sccore.features.cinematics.client.CinematicController;
 import io.zershyan.sccore.datagen.lang.SCCConfigLang;
 import io.zershyan.sccore.registry.SCCKeyMappings;
 import io.zershyan.sccore.registry.config.ClientConfig;
@@ -63,7 +64,7 @@ public final class FirstPersonHandler {
         player.displayClientMessage(CommonComponents.optionStatus(name, enabled), true);
     }
 
-    private static void clearFrame() {
+    public static void clearFrame() {
         pending = null;
         handsDrawn = false;
     }
@@ -95,8 +96,9 @@ public final class FirstPersonHandler {
             renderer = selected;
         }
         if (renderer == null) return null;
-        float frameTicks = minecraft.isPaused() ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
-        pending = renderer.prepare(player, camera, partial, frameTicks);
+        boolean sourcePass = CinematicController.INSTANCE.capturingTransitionSource();
+        float frameTicks = minecraft.isPaused() || sourcePass ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
+        pending = renderer.prepare(player, camera, partial, frameTicks, sourcePass);
         return pending;
     }
 

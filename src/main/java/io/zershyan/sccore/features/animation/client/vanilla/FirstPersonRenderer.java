@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.features.animation.AnimationPose;
 import io.zershyan.sccore.features.animation.client.AnimationClient;
 import io.zershyan.sccore.compat.SCCCompatFactory;
+import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import io.zershyan.sccore.handler.client.FirstPersonHandler;
 import net.minecraft.client.Camera;
 import net.minecraft.client.player.LocalPlayer;
@@ -52,13 +53,16 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         displayed.approach(REST, 1);
     }
 
-    public @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks) {
+    public @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks, boolean sourcePass) {
         if (player != owner) reset();
         owner = player;
         origin = player.getPosition(partial);
         var sample = AnimationClient.sample(player, partial);
         displayed.approach(sample == null ? REST : sample, (float) -Math.expm1(-frameTicks / RESPONSE_TICKS));
         prepareModel(player, partial);
+        if (!sourcePass && !SCCCompatFactory.YSM.hasBody(player)) {
+            ClientBody.translate(body, ClientBody.fit(player, model, new Matrix4f(body.last().pose()), displayed, origin));
+        }
         body.pushPose();
         try {
             model.head.translateAndRotate(body);
@@ -76,8 +80,9 @@ public final class FirstPersonRenderer extends PlayerRenderer {
             if (!eye.isFinite() || !rotation.isFinite() || eye.lengthSquared() > Mth.square(4 * player.getScale())) return null;
             var position = clip(player, camera.getPosition(), origin.add(eye.x, eye.y, eye.z));
             var base = new HeadCameraTransform(camera.getYRot(), camera.getXRot(), camera.getRoll());
-            previous = displayed.isEmpty() ? base : HeadCameraTransform.from(rotation, previous == null ? base : previous);
-            return new FirstPersonHandler.View(position, previous.yaw(), previous.pitch(), previous.roll());
+            var angles = displayed.isEmpty() ? base : HeadCameraTransform.from(rotation, previous == null ? base : previous);
+            if (!sourcePass) previous = angles;
+            return new FirstPersonHandler.View(position, angles.yaw(), angles.pitch(), angles.roll());
         } finally {
             body.popPose();
         }

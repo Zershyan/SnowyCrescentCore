@@ -5,12 +5,16 @@
 	"compatibilityLevel": "JAVA_21",
 	"plugin": "io.zershyan.sccore.mixin.SCCoreMixinPlugin",
 	"mixins": [
+		"sccore.common.MixinEntity",
+		"sccore.common.MixinLivingEntity",
+		"sccore.common.MixinProjectileUtil",
 		"sccore.common.MixinMob",
 		"sccore.common.MixinServerGamePacketListenerImpl",
 		"sccore.common.MixinMinecraftServer"
 	],
 	"client": [
 		"sccore.client.MixinCamera",
+		"sccore.client.MixinEntityRenderDispatcher",
 		"sccore.client.MixinMouseHandler",
 		"sccore.client.MixinGameRenderer",
 		"sccore.client.MixinClientLevelData",
@@ -22,6 +26,7 @@
 		"sccore.client.MixinPlayerModel",
 		"yes_steve_model.client.MixinRenderUtil",
 		"yes_steve_model.client.MixinPlayerAnimatableCapability",
+		"yes_steve_model.client.MixinGeoModel",
 		"yes_steve_model.client.MixinGeoModelState",
 		"yes_steve_model.client.MixinGeoReplacedEntityRenderer"
 	],

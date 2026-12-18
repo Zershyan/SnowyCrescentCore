@@ -86,6 +86,7 @@ public final class SCCCinematicLang extends SCCLang {
         editor("result.ok", "Published and reloaded %s.", "已发布并热重载 %s。");
         editor("result.upload_ready", "Uploading scene…", "正在上传场景…");
         editor("result.denied", "Cinematic editor authorization is unavailable or was revoked.", "没有过场编辑权限，或授权已被撤销。");
+        editor("result.protocol", "The cinematic editor requires matching client and server versions.", "过场编辑器要求客户端和服务端版本一致。");
         editor("result.invalid", "The scene or request is invalid, incomplete, or expired.", "场景或请求无效、不完整或已过期。");
         editor("result.not_found", "Scene not found: %s.", "找不到场景：%s。");
         editor("result.conflict", "The source is read-only or has changed. Reload it or publish under a new ID.", "来源只读或版本已变更，请重新读取，或使用新 ID 发布。");

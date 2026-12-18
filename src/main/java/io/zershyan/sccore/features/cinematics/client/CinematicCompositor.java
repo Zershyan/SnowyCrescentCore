@@ -14,6 +14,7 @@ import io.zershyan.sccore.api.cinematics.scene.CinematicTransition.Effect;
 import io.zershyan.sccore.features.cinematics.CinematicPresentation;
 import io.zershyan.sccore.features.cinematics.CinematicSampler;
 import io.zershyan.sccore.features.cinematics.CinematicVisuals;
+import io.zershyan.sccore.handler.client.FirstPersonHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
@@ -52,6 +53,32 @@ public final class CinematicCompositor {
             fxaa = null;
             SCCore.LOGGER.warn("过场抗锯齿着色器加载失败，保留原始画面", e);
         }
+    }
+
+    public static void primePreview(float partial, Runnable drawSource) {
+        var controller = CinematicController.INSTANCE;
+        var preview = controller.preview();
+        if (preview == null || controller.returning()) return;
+        double time = preview.time(partial);
+        var camera = preview.presentation.camera();
+        int index = CinematicSampler.shotIndex(camera, time);
+        var shot = camera.shots().get(index);
+        if (index == 0 || !shot.transition().effect().composite() || time >= shot.start() + shot.transition().ticks()) return;
+        var main = Minecraft.getInstance().getMainRenderTarget();
+        var source = SHOTS[(index - 1) & 1];
+        if (source.image(main, index - 1) != null) return;
+
+        controller.capturePreviewSource(Math.nextDown((double) shot.start()), partial, () -> {
+            try {
+                drawSource.run();
+                source.capture(main, index - 1);
+                SCCore.LOGGER.debug("私有预览 {} 已补采转场前镜 {}，定位 {}", preview.id, index - 1, time);
+            } finally {
+                FirstPersonHandler.clearFrame();
+                main.clear(Minecraft.ON_OSX);
+                main.bindWrite(true);
+            }
+        });
     }
 
     public static void antiAliasWorld(RenderLevelStageEvent event) {

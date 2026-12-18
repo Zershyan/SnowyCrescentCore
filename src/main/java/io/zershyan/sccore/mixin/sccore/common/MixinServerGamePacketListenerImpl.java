@@ -1,14 +1,23 @@
 package io.zershyan.sccore.mixin.sccore.common;
 
-import io.zershyan.sccore.handler.common.AnimationMovementHandler;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.hitbox.PlayerBody;
+import io.zershyan.sccore.features.hitbox.PlayerContacts;
+import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,6 +37,41 @@ public abstract class MixinServerGamePacketListenerImpl {
 
     @Shadow
     public abstract void ackBlockChangesUpTo(int sequence);
+
+    @Unique
+    private boolean sccore$syncingBodyPosition;
+
+    @Unique
+    private boolean sccore$needsBodyCorrection(double x, double y, double z) {
+        // 与 Entity.move 丢弃微小位移的阈值一致。
+        return player.distanceToSqr(x, y, z) > 1e-7 && PlayerBody.active(player);
+    }
+
+    @ModifyReturnValue(method = "isPlayerCollidingWithAnythingNew", at = @At("RETURN"))
+    private boolean sccore$validateBodyPosition(boolean vanilla, LevelReader level, AABB before, double x, double y, double z) {
+        return vanilla || sccore$needsBodyCorrection(x, y, z) && !PlayerBody.canOccupy(player, player.getBoundingBox());
+    }
+
+    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"))
+    private void sccore$applyAcceptedMove(ServerPlayer target, double x, double y, double z, float yaw, float pitch, Operation<Void> original) {
+        if (!sccore$needsBodyCorrection(x, y, z)) {
+            original.call(target, x, y, z, yaw, pitch);
+            return;
+        }
+        // 仅在原版接受移动后同步实际落点，后续落地、移动统计和 lastGood 均使用该位置。
+        sccore$syncingBodyPosition = true;
+        try {
+            target.connection.teleport(target.getX(), target.getY(), target.getZ(), yaw, pitch);
+        } finally {
+            sccore$syncingBodyPosition = false;
+        }
+    }
+
+    @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
+    private AABB sccore$interactionBounds(Entity target, Operation<AABB> original) {
+        return target instanceof Player other && PlayerBody.active(other) ? PlayerContacts.searchBox(other) : original.call(target);
+    }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
     private void sccore$animationMovement(CallbackInfo ci) {
@@ -62,6 +106,8 @@ public abstract class MixinServerGamePacketListenerImpl {
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
+        if (sccore$syncingBodyPosition) return;
+        player.removeData(SCCAttachments.BODY);
         AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);
     }

@@ -58,6 +58,7 @@ public final class CinematicController {
     private double renderedAt;
     private final CinematicSampler.CameraBlend blend = new CinematicSampler.CameraBlend();
     private @Nullable ReturnShot returning;
+    private @Nullable PreviewSource previewSource;
     private int tick;
 
     private CinematicController() {
@@ -278,7 +279,25 @@ public final class CinematicController {
         return playback == null || !playback.started ? null : playback.presentation;
     }
 
-    @Nullable String eyeRole() { return rendered == null ? null : rendered.eyeRole(); }
+    @Nullable String eyeRole() {
+        var view = previewSource == null ? rendered : previewSource.view;
+        return view == null ? null : view.eyeRole();
+    }
+
+    public boolean capturingTransitionSource() { return previewSource != null; }
+
+    void capturePreviewSource(double time, float partial, Runnable capture) {
+        var local = preview;
+        if (local == null || returning() || previewSource != null) return;
+        var frame = local.frameAt(time, partial);
+        if (frame == null) return;
+        previewSource = new PreviewSource(time, frame.to(), local.presentation.visuals());
+        try {
+            capture.run();
+        } finally {
+            previewSource = null;
+        }
+    }
 
     public boolean localEyes() {
         return isLocalEye(eyeRole());
@@ -326,7 +345,9 @@ public final class CinematicController {
     }
 
     public double fov(Camera camera, double original, float partial) {
-        if (camera != Minecraft.getInstance().gameRenderer.getMainCamera() || rendered == null) return original;
+        if (camera != Minecraft.getInstance().gameRenderer.getMainCamera()) return original;
+        if (previewSource != null) return previewSource.view.fov();
+        if (rendered == null) return original;
         var exit = returning;
         return exit == null ? rendered.fov() : Mth.lerp(returnProgress(partial), exit.from.fov(), original);
     }
@@ -341,6 +362,11 @@ public final class CinematicController {
         var player = mc.player;
         var level = mc.level;
         if (player == null || level == null || camera != mc.gameRenderer.getMainCamera() || camera.getEntity() != player) return null;
+        var source = previewSource;
+        if (source != null) {
+            var view = isLocalEye(source.view.eyeRole()) ? prepareEyes.apply(source.view) : source.view;
+            return CinematicVisuals.shake(source.visuals, view, source.time);
+        }
         var exit = returning;
         if (exit != null && camera.getEntity() == exit.player) {
             // 原版 setup 已处理原人称的碰撞距离和反向视角，真实第一人称也要在混合前采样。
@@ -419,6 +445,7 @@ public final class CinematicController {
     }
 
     double visualTime(float partial) {
+        if (previewSource != null) return previewSource.time;
         var local = preview;
         if (local != null) return local.time(partial);
         var playback = current;
@@ -438,7 +465,7 @@ public final class CinematicController {
         var local = preview;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         if (local != null) {
-            if (event.getCamera().getEntity() == local.player) local.actors.render(local.id, event, local.level, local.player, local.time(partial), partial);
+            if (event.getCamera().getEntity() == local.player) local.actors.render(local.id, event, local.level, local.player, visualTime(partial), partial);
             return;
         }
         var playback = current;
@@ -545,6 +572,8 @@ public final class CinematicController {
         var connection = Minecraft.getInstance().getConnection();
         if (connection != null && connection.hasChannel(Response.TYPE)) PacketDistributor.sendToServer(new Response(id, reply));
     }
+
+    private record PreviewSource(double time, View view, CinematicVisualTrack visuals) {}
 
     private record ReturnShot(LocalPlayer player, ClientLevel level, CinematicPresentation presentation, View from,
                               double start, @Nullable Vec3 focus) {}

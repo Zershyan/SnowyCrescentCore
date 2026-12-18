@@ -28,6 +28,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.TickTask;
@@ -38,6 +39,7 @@ import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.payload.MinecraftRegisterPayload;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -205,6 +207,13 @@ public final class CinematicEditorGameTests {
             test.assertFalse(CinematicEditorServer.canEdit(player), "在线普通玩家不得获得编辑权限");
             players.getOps().add(new ServerOpListEntry(player.getGameProfile(), 2, false));
             test.assertTrue(CinematicEditorServer.canEdit(player), "在线等级 2 及以上玩家具备编辑权限");
+            var legacy = java.util.Set.of(SCCore.id("cg/editor/request"), SCCore.id("cg/editor/reply"));
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new MinecraftRegisterPayload(legacy)));
+            test.assertFalse(CinematicEditorPackets.available(player), "旧版编辑器不能通过通道检查");
+            test.assertValueEqual(CinematicEditorServer.open(player.createCommandSourceStack(), player), 0, "旧端不得获得编辑租约");
+            var supported = java.util.Set.of(CinematicEditorPackets.Request.TYPE.id(), CinematicEditorPackets.Reply.TYPE.id());
+            player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new MinecraftRegisterPayload(supported)));
+            test.assertTrue(CinematicEditorPackets.available(player), "新版编辑器双向通道可用");
             players.deop(player.getGameProfile());
             test.assertFalse(CinematicEditorServer.canEdit(player), "已读取的身份不能在降权后继续写入");
             test.succeed();
@@ -240,7 +249,14 @@ public final class CinematicEditorGameTests {
                 .get(0).getAsJsonObject().getAsJsonArray("keys").get(0).getAsJsonObject();
         key.addProperty("future_optional", true);
         var draft = new CinematicEditorDraft(id, CinematicEditorStorage.PACK_ID, legacyRevision, CinematicSceneJson.fromJson(source));
-        draft.edit(doc -> CinematicEditorTimeline.capture(doc, 0, 0, Map.of("fov", "90")));
+        draft.edit(doc -> {
+            CinematicEditorTimeline.capture(doc, 0, 0, Map.of("fov", "90"));
+            CinematicEditorTimeline.apply(doc, Ref.SCENE, Map.of("options.hud", "wipe_down"));
+            var shot = CinematicEditorTimeline.get(doc, Ref.shot(0, 1));
+            shot.addProperty("perspective", "first_person");
+            shot.remove("keys");
+            return Ref.shot(0, 1);
+        });
         test.assertTrue(draft.undo() && draft.redo() && draft.document().has("extensions"), "编辑与历史必须保留旧文档的扩展");
         var expected = CinematicSceneJson.fromJson(draft.document());
         byte[] current = draft.export();

@@ -6,6 +6,7 @@ import io.zershyan.sccore.datagen.DataGeneratorHandler;
 import io.zershyan.sccore.example.SCCoreExamples;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.handler.common.CinematicServerHandler;
+import io.zershyan.sccore.handler.common.PlayerBodyHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import io.zershyan.sccore.registry.SCCCommands;
 import io.zershyan.sccore.registry.SCCConfigs;
@@ -35,6 +36,7 @@ public class SCCore {
         SCCRegistries.doRegister(modEventBus);
         SCCAttachments.doRegister(modEventBus);
         SCCConfigs.doRegister(modContainer, dist);
+        PlayerBodyHandler.doRegister(neoEventBus);
         SCCReloadListeners.doRegister(neoEventBus);
         DataGeneratorHandler.doRegister(modEventBus);
         CinematicServerHandler.doRegister(neoEventBus);

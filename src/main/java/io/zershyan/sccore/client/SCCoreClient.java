@@ -1,5 +1,7 @@
 package io.zershyan.sccore.client;
 
+import io.zershyan.sccore.features.hitbox.PlayerBody;
+import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import io.zershyan.sccore.handler.client.CinematicMotionHandler;
 import io.zershyan.sccore.handler.client.ClientAnimationMovementHandler;
@@ -19,6 +21,7 @@ public final class SCCoreClient {
         SCCEntityLayers.doRegister(modBus);
         SCCClientReloadListeners.doRegister(modBus);
 
+        PlayerBody.installClient(ClientBody::sample);
         FirstPersonHandler.doRegister(gameBus);
         CinematicMotionHandler.doRegister(gameBus);
         CinematicClientHandler.doRegister(gameBus);

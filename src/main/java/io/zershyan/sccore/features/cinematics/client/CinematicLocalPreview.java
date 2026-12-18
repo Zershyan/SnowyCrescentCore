@@ -97,7 +97,10 @@ final class CinematicLocalPreview {
     }
 
     @Nullable CameraFrame frame(float partial) {
-        double time = time(partial);
+        return frameAt(time(partial), partial);
+    }
+
+    @Nullable CameraFrame frameAt(double time, float partial) {
         boolean[] missing = {false};
         var view = CinematicSampler.frame(presentation.camera(), time, stage.anchor(), role -> {
             var target = actors.target(role, time);

@@ -69,7 +69,7 @@ public final class YsmFirstPerson {
         if (RenderSystem.isOnRenderThread() && current != null && current.owner == owner) current.prepared = model;
     }
 
-    private static @Nullable YsmFirstPerson frame(GeoRenderData data) {
+    static @Nullable YsmFirstPerson frame(GeoRenderData data) {
         var frame = current;
         return frame != null && frame.owner == data.owner && data.ctx == BODY ? frame : null;
     }

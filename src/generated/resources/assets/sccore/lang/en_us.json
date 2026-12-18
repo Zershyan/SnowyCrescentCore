@@ -172,6 +172,7 @@
   "cinematic.sccore.editor.result.io_failed": "The managed pack could not be written or restored. Check the server log.",
   "cinematic.sccore.editor.result.not_found": "Scene not found: %s.",
   "cinematic.sccore.editor.result.ok": "Published and reloaded %s.",
+  "cinematic.sccore.editor.result.protocol": "The cinematic editor requires matching client and server versions.",
   "cinematic.sccore.editor.result.reload_failed": "Reload failed; the previous version was restored.",
   "cinematic.sccore.editor.result.too_large": "Scene is too large: %s.",
   "cinematic.sccore.editor.result.upload_ready": "Uploading scene…",
