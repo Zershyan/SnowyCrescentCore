@@ -188,9 +188,11 @@ public final class PlayerBody {
     private static @Nullable Vec3 recover(Player player, BodyShape anchor, ContactSolver solver) {
         var clear = solver.fit(null, anchor, 0, 0.75);
         if (clear == null || clear.offset().lengthSqr() < 1e-12) return null;
-        var destination = player.getBoundingBox().move(clear.offset());
-        return player.level().noCollision(player, destination) && player.level().getWorldBorder().isWithinBounds(destination)
-                ? clear.offset() : null;
+        return canOccupy(player, player.getBoundingBox().move(clear.offset())) ? clear.offset() : null;
+    }
+
+    public static boolean canOccupy(Player player, AABB destination) {
+        return player.level().getWorldBorder().isWithinBounds(destination) && player.level().noCollision(player, destination);
     }
 
     public static boolean supported(Player player) {

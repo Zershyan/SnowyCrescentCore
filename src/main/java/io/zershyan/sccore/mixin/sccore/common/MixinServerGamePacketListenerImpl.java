@@ -38,10 +38,34 @@ public abstract class MixinServerGamePacketListenerImpl {
     @Shadow
     public abstract void ackBlockChangesUpTo(int sequence);
 
+    @Unique
+    private boolean sccore$syncingBodyPosition;
+
+    @Unique
+    private boolean sccore$needsBodyCorrection(double x, double y, double z) {
+        // 与 Entity.move 丢弃微小位移的阈值一致。
+        return player.distanceToSqr(x, y, z) > 1e-7 && PlayerBody.active(player);
+    }
+
     @ModifyReturnValue(method = "isPlayerCollidingWithAnythingNew", at = @At("RETURN"))
-    private boolean sccore$preventMovementOverride(boolean vanilla, LevelReader level, AABB before, double x, double y, double z) {
-        // 原版可能将已经被墙或地板截断的位移用包内终点覆盖；忽略 move 自身丢弃的微小位移。
-        return vanilla || PlayerBody.active(player) && player.distanceToSqr(x, y, z) > 1e-7;
+    private boolean sccore$validateBodyPosition(boolean vanilla, LevelReader level, AABB before, double x, double y, double z) {
+        return vanilla || sccore$needsBodyCorrection(x, y, z) && !PlayerBody.canOccupy(player, player.getBoundingBox());
+    }
+
+    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"))
+    private void sccore$applyAcceptedMove(ServerPlayer target, double x, double y, double z, float yaw, float pitch, Operation<Void> original) {
+        if (!sccore$needsBodyCorrection(x, y, z)) {
+            original.call(target, x, y, z, yaw, pitch);
+            return;
+        }
+        // 仅在原版接受移动后同步实际落点，后续落地、移动统计和 lastGood 均使用该位置。
+        sccore$syncingBodyPosition = true;
+        try {
+            target.connection.teleport(target.getX(), target.getY(), target.getZ(), yaw, pitch);
+        } finally {
+            sccore$syncingBodyPosition = false;
+        }
     }
 
     @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
@@ -82,6 +106,7 @@ public abstract class MixinServerGamePacketListenerImpl {
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
+        if (sccore$syncingBodyPosition) return;
         player.removeData(SCCAttachments.BODY);
         AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);

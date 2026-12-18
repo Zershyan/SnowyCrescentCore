@@ -9,8 +9,15 @@ import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -20,6 +27,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
@@ -87,6 +95,92 @@ public final class HitboxGameTests {
         player.setPos(start.add(0, -0.125, 0));
         player.move(MoverType.SELF, new Vec3(0, -2, 0));
         test.assertTrue(Math.abs(player.getY() - start.y) < 1e-5, "脚已压入地板时应向上脱离：" + player.position());
+        test.succeed();
+    }
+
+    // FakePlayer 默认吞掉移动和传送确认包；只替换出站网络，入站走完整原版处理。
+    private static final class MovementListener extends ServerGamePacketListenerImpl implements AutoCloseable {
+        private @Nullable ClientboundPlayerPositionPacket correction;
+
+        MovementListener(FakePlayer player) {
+            super(player.server, player.connection.getConnection(), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+            player.serverLevel().addNewPlayer(player);
+        }
+
+        @Override
+        public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+            if (packet instanceof ClientboundPlayerPositionPacket position) correction = position;
+        }
+
+        void moveTo(Vec3 target) {
+            new ServerboundMovePlayerPacket.PosRot(target.x, target.y, target.z, 25, -10, true).handle(this);
+        }
+
+        void confirm(GameTestHelper test, Vec3 expected) {
+            var packet = correction;
+            if (packet == null) {
+                test.fail("未向客户端同步裁决位置");
+                return;
+            }
+            test.assertTrue(expected.distanceToSqr(packet.getX(), packet.getY(), packet.getZ()) < 1e-10
+                    && packet.getYRot() == 25 && packet.getXRot() == -10, "位置修正包应携带实际落点与朝向");
+            new ServerboundAcceptTeleportationPacket(packet.getId()).handle(this);
+            correction = null;
+            test.assertTrue(player.position().distanceToSqr(expected) < 1e-10, "确认后不应回退：" + player.position());
+        }
+
+        @Override
+        public void close() {
+            player.serverLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketRecoversFromFloor(GameTestHelper test) {
+        var player = actor(test);
+        var surface = place(player, floor(test));
+        player.setPos(surface.add(0, -0.125, 0));
+        try (var listener = new MovementListener(player)) {
+            listener.moveTo(surface.add(0, -0.2, 0));
+            test.assertTrue(player.position().distanceToSqr(surface) < 1e-10 && Math.abs(player.getKnownMovement().y - 0.125) < 1e-5,
+                    "移动包不应撤销向上解穿：" + player.position() + " / " + player.getKnownMovement());
+            listener.confirm(test, surface);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketSlidesAlongWall(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        var contact = start.add(0, 0, 1.5 - PlayerBody.shape(player).bounds().maxZ);
+        player.setPos(contact);
+        try (var listener = new MovementListener(player)) {
+            var slide = contact.add(0.25, 0, 0);
+            test.assertTrue(test.getLevel().noCollision(player, player.getBoundingBox().move(0.25, 0, 0.125)), "测试终点应仅手臂触墙");
+            listener.moveTo(slide.add(0, 0, 0.125));
+            test.assertTrue(player.position().distanceToSqr(slide) < 1e-10 && player.getKnownMovement().distanceToSqr(0.25, 0, 0) < 1e-10,
+                    "移动包应保留切向滑移、截断入墙分量：" + player.position() + " / " + player.getKnownMovement());
+            listener.moveTo(contact);
+            test.assertTrue(player.position().distanceToSqr(slide) < 1e-10, "确认前的旧移动包不得覆盖修正位置");
+            listener.confirm(test, slide);
+            listener.moveTo(contact);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(contact) < 1e-10, "确认后应能继续沿墙移动");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketRejectsNewCollision(GameTestHelper test) {
+        var player = actor(test);
+        var before = place(player, floor(test)).add(0, 0, 1.125);
+        player.setPos(before);
+        try (var listener = new MovementListener(player)) {
+            listener.moveTo(before.add(0.25, 0, 0.125));
+            test.assertTrue(player.position().equals(before), "原版碰撞箱新进入墙体时仍应拒绝整包");
+            listener.confirm(test, before);
+        }
         test.succeed();
     }
 
