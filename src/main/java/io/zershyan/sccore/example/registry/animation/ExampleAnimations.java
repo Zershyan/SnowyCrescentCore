@@ -36,19 +36,26 @@ public final class ExampleAnimations {
 
     public static void doRegister(IEventBus gameBus, IEventBus modBus) {
         modBus.addListener(ExampleAnimations::register);
-        gameBus.addListener((RegisterAnimationMovementsEvent event) -> event.register(STRIDE, STEP_FORWARD));
+        gameBus.addListener((RegisterAnimationMovementsEvent event) -> {
+            event.register(STRIDE, STEP_FORWARD);
+            event.registerPose(STRETCH, stretch());
+        });
         gameBus.addListener(ExampleAnimations::commands);
     }
 
     private static void register(RegisterAnimationsEvent event) {
         event.register(STRIDE, STEP_FORWARD);
-        event.register(STRETCH, AnimationClip.builder(40).loopFrom(0)
+        event.register(STRETCH, stretch());
+    }
+
+    private static AnimationClip stretch() {
+        return AnimationClip.builder(40).loopFrom(0)
                 .key(CHEST, YAW, 0, 0).key(CHEST, YAW, 20, 25).key(CHEST, YAW, 40, 0)
                 .key(RIGHT_FOREARM, PITCH, 0, 0).key(RIGHT_FOREARM, PITCH, 20, -90).key(RIGHT_FOREARM, PITCH, 40, 0)
                 .key(RIGHT_HAND, ROLL, 0, 0).key(RIGHT_HAND, ROLL, 20, 35).key(RIGHT_HAND, ROLL, 40, 0)
                 .key(LEFT_SHIN, PITCH, 0, 0).key(LEFT_SHIN, PITCH, 20, 70).key(LEFT_SHIN, PITCH, 40, 0)
                 .key(LEFT_FOOT, PITCH, 0, 0).key(LEFT_FOOT, PITCH, 20, -25).key(LEFT_FOOT, PITCH, 40, 0)
-                .build());
+                .build();
     }
 
     private static void commands(RegisterCommandsEvent event) {

@@ -100,7 +100,8 @@ public final class AnimationGameTests {
         FallingPlayer(GameTestHelper test, int height, Consumer<AnimationPlayer> onFall) {
             super(test.getLevel(), new GameProfile(UUID.randomUUID(), "motion-test"));
             this.onFall = onFall;
-            var floor = test.absolutePos(BlockPos.ZERO);
+            // 一格模板外侧有围挡，伸展的手臂会在脚落地前碰到围挡顶面。
+            var floor = test.absolutePos(BlockPos.ZERO).above(4);
             test.getLevel().setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
             groundY = floor.getY() + 1;
             start = Vec3.atBottomCenterOf(floor.above(height + 1));

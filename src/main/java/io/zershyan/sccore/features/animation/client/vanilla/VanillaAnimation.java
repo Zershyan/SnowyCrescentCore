@@ -57,6 +57,8 @@ public final class VanillaAnimation {
         }
     }
 
+    public JointPose pose() { return pose; }
+
     public void root(PoseStack stack) {
         VanillaRig.rotate(stack, pose, ROOT, 0, VanillaRig.HIP, 1);
     }

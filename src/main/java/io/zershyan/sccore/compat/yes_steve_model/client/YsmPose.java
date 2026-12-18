@@ -5,6 +5,7 @@ import com.elfmcys.ysm.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.ysm.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoBone;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.zershyan.sccore.compat.yes_steve_model.YsmBones;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
 import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
@@ -88,8 +89,8 @@ public final class YsmPose {
         boolean hasRoot = false;
         for (int i = 0; i < bones.size(); i++) {
             var bone = bones.get(i);
-            var name = YsmRig.normalized(bone.name());
-            joints[i] = YsmRig.joint(name);
+            var name = YsmBones.normalized(bone.name());
+            joints[i] = YsmBones.joint(name);
             if (joints[i] == Joint.ROOT) hasRoot = true;
             // YSM 的绘制顺序中父骨先于子骨，头发、帽子和袖子继承父级过滤。
             var parent = indices.get(bone.parent());
@@ -99,7 +100,7 @@ public final class YsmPose {
         }
         if (!hasRoot) {
             for (int i = 0; i < bones.size(); i++) {
-                if (YsmRig.normalized(bones.get(i).name()).equals("root")) joints[i] = Joint.ROOT;
+                if (YsmBones.normalized(bones.get(i).name()).equals("root")) joints[i] = Joint.ROOT;
             }
         }
         return new Layout(joints, head, arms);

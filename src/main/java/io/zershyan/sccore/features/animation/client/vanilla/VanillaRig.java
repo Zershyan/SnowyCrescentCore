@@ -3,13 +3,13 @@ package io.zershyan.sccore.features.animation.client.vanilla;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.pose.JointPose;
-import org.joml.Quaternionf;
+import io.zershyan.sccore.features.animation.JointTransform;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 
 final class VanillaRig {
-    static final float HIP = 12, MIDDLE = 6, END = 10;
+    static final float HIP = JointTransform.HIP, MIDDLE = JointTransform.MIDDLE, END = JointTransform.END;
 
     enum Limb {
         BODY(WAIST, CHEST, CHEST),
@@ -32,12 +32,9 @@ final class VanillaRig {
 
     static void rotate(PoseStack stack, JointPose pose, Joint joint, float x, float y, float weight) {
         if (!pose.has(joint)) return;
-        float pitch = pose.resolve(joint, PITCH, 0);
         float scale = weight / 16;
         stack.translate(pose.resolve(joint, X, 0) * scale, pose.resolve(joint, Y, 0) * scale, pose.resolve(joint, Z, 0) * scale);
-        var rotation = new Quaternionf().rotationZYX(pose.resolve(joint, ROLL, 0), pose.resolve(joint, YAW, 0), pitch);
-        if (weight != 1) rotation = new Quaternionf().slerp(rotation, weight);
-        stack.rotateAround(rotation, x / 16, y / 16, 0);
+        stack.rotateAround(JointTransform.rotation(pose, joint, weight), x / 16, y / 16, 0);
     }
 
     // 两段共用同一圈半角顶点，避免外弧开裂，也不在肘膝内部绘制封口。

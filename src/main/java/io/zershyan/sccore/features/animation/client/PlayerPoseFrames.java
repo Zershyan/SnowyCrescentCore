@@ -27,6 +27,11 @@ public final class PlayerPoseFrames {
     private @Nullable PlayerPose captured;
     private int light;
 
+    public static boolean drawing(Player player, PoseStack stack) {
+        var frame = current;
+        return frame != null && frame.actor == player && frame.stack == stack && frame.captured == null;
+    }
+
     public static Optional<PlayerPose> current(Player player) {
         if (!RenderSystem.isOnRenderThread()) return Optional.empty();
         var frame = current;

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.features.animation.AnimationPose;
 import io.zershyan.sccore.features.animation.client.AnimationClient;
 import io.zershyan.sccore.compat.SCCCompatFactory;
+import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import io.zershyan.sccore.handler.client.FirstPersonHandler;
 import net.minecraft.client.Camera;
 import net.minecraft.client.player.LocalPlayer;
@@ -59,6 +60,9 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         var sample = AnimationClient.sample(player, partial);
         displayed.approach(sample == null ? REST : sample, (float) -Math.expm1(-frameTicks / RESPONSE_TICKS));
         prepareModel(player, partial);
+        if (!SCCCompatFactory.YSM.hasBody(player)) {
+            ClientBody.translate(body, ClientBody.fit(player, model, new Matrix4f(body.last().pose()), displayed, origin));
+        }
         body.pushPose();
         try {
             model.head.translateAndRotate(body);

@@ -7,6 +7,8 @@ import io.zershyan.sccore.features.animation.client.vanilla.VanillaChecks;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.clip.AnimationJson;
 import io.zershyan.sccore.api.animation.Playback;
+import io.zershyan.sccore.features.hitbox.HitboxChecks;
+import io.zershyan.sccore.compat.yes_steve_model.YsmGeometryChecks;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmChecks;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -28,6 +30,8 @@ public final class AnimationChecks {
         PoseChecks.run();
         VanillaChecks.run();
         YsmChecks.run();
+        YsmGeometryChecks.run();
+        HitboxChecks.run();
         System.out.println("动画格式、资源、时间轴、位移、镜头、网络、挂点、原版模型和 YSM 骨骼验证通过");
     }
 

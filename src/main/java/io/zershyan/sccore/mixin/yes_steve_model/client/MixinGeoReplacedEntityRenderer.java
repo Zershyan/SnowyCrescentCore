@@ -10,6 +10,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.zershyan.sccore.compat.yes_steve_model.client.YsmBody;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmFirstPerson;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmPose;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -32,6 +33,9 @@ public abstract class MixinGeoReplacedEntityRenderer {
     private boolean sccore$body(GeoReplacedEntityRenderer<?, ?> renderer, GeoRenderData data, AnimatableEntity<?> actor,
                                 RenderType type, PoseStack stack, MultiBufferSource buffers, int light, int overlay,
                                 Color color, Operation<Boolean> original) {
+        if (renderer instanceof CustomPlayerRenderer && actor.getEntity() instanceof AbstractClientPlayer player) {
+            YsmBody.prepare(player, data, stack);
+        }
         boolean drawn = original.call(renderer, data, actor, type, stack, buffers, light, overlay, color);
         if (drawn && renderer instanceof CustomPlayerRenderer && actor.getEntity() instanceof AbstractClientPlayer player) {
             YsmPose.capture(player, data, stack, light);

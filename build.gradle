@@ -24,6 +24,12 @@ sourceSets.main.resources {
     exclude('**/.cache/**')
 }
 
+tasks.named('processResources', ProcessResources) {
+    from('src/main/resources/assets/sccore/sccore/animations') {
+        into 'data/sccore/sccore/animations'
+    }
+}
+
 repositories {
     exclusiveContent {
         forRepository {
