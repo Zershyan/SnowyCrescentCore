@@ -8,6 +8,7 @@ import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -25,13 +26,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
@@ -39,6 +45,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.UUID;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
@@ -81,7 +88,7 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
-    public static void rotatedArmStopsMovement(GameTestHelper test) {
+    public static void dashUsesVanillaBounds(GameTestHelper test) {
         var player = actor(test);
         var start = place(player, floor(test));
         var animation = SCCoreApi.animations(player);
@@ -90,24 +97,32 @@ public final class HitboxGameTests {
             AnimationMovementHandler.advance(player);
             var bounds = PlayerContacts.searchBox(player);
             double travel = player.getZ() - start.z;
-            test.assertTrue(travel > 0.8 && travel < 1.0 && Math.abs(bounds.maxZ - start.z - 1.5) < 1e-4,
-                    "移动轨道应由伸出的手臂挡住，而非原版框：" + travel + " / " + bounds);
+            test.assertTrue(Math.abs(travel + player.getBbWidth() / 2 - 1.5) < 1e-5 && bounds.maxZ > start.z + 1.7,
+                    "位移轨道应由原版框挡墙，伸出的手臂不回缩：" + travel + " / " + bounds);
             animation.clear();
         }).thenSucceed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
-    public static void solidWallAndFloor(GameTestHelper test) {
+    public static void wallDoesNotDisplacePose(GameTestHelper test) {
         var player = actor(test);
         var start = place(player, floor(test));
-        SCCoreApi.animations(player).play(SHIFT, SHIFT, 10);
+        var animation = SCCoreApi.animations(player);
+        animation.play(SHIFT, SHIFT, 10);
         var bounds = PlayerContacts.searchBox(player);
-        test.assertTrue(bounds.maxZ <= start.z + 1.50001 && bounds.maxZ > start.z + 1.49, "动画应停在入口侧：" + bounds);
-        SCCoreApi.animations(player).clear();
-        player.setPos(start.add(0, -0.125, 0));
-        player.move(MoverType.SELF, new Vec3(0, -2, 0));
-        test.assertTrue(Math.abs(player.getY() - start.y) < 1e-5, "脚已压入地板时应向上脱离：" + player.position());
-        test.succeed();
+        test.assertTrue(bounds.minZ > start.z + 2.5 && player.position().equals(start), "根骨位移不能被墙截断：" + bounds);
+        animation.play(SHIFT, ARM, 10);
+        double extent = PlayerBody.shape(player).bounds().maxZ;
+        player.move(MoverType.SELF, new Vec3(0, 0, 4));
+        test.assertTrue(Math.abs(player.getBoundingBox().maxZ - start.z - 1.5) < 1e-5, "原版框未停在墙边");
+        test.assertTrue(extent > 0.5 && Math.abs(PlayerContacts.searchBox(player).maxZ - player.getZ() - extent) < 1e-5, "撞墙后姿态被移走");
+        test.runAfterDelay(1, () -> {
+            player.move(MoverType.SELF, new Vec3(0, 0, -0.625));
+            var current = PlayerContacts.searchBox(player);
+            test.assertTrue(Math.abs(current.maxZ - player.getZ() - extent) < 1e-5 && current.maxZ < start.z + 1.5,
+                    "离墙后碰撞箱没有跟随脚点：" + current);
+            test.succeed();
+        });
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
@@ -151,8 +166,8 @@ public final class HitboxGameTests {
         animation.play(ARM, OUTSIDE, 10);
         player.move(MoverType.SELF, new Vec3(0, 0, 4));
         double travel = player.getZ() - start.z;
-        test.assertTrue(extent > 0.5 && travel > 0 && Math.abs(travel + extent - 1.5) < 1e-5,
-                "超界后仍应由上一安全姿态的手臂挡墙：" + travel);
+        test.assertTrue(extent > 0.5 && Math.abs(travel + player.getBbWidth() / 2 - 1.5) < 1e-5,
+                "超界姿态不应改变原版挡墙距离：" + travel);
         test.succeed();
     }
 
@@ -198,15 +213,25 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
-    public static void movementPacketRecoversFromFloor(GameTestHelper test) {
+    public static void walkAcrossPartialBlocks(GameTestHelper test) {
         var player = actor(test);
-        var surface = place(player, floor(test));
-        player.setPos(surface.add(0, -0.125, 0));
-        try (var listener = new MovementListener(player)) {
-            listener.moveTo(surface.add(0, -0.2, 0));
-            test.assertTrue(player.position().distanceToSqr(surface) < 1e-10 && Math.abs(player.getKnownMovement().y - 0.125) < 1e-5,
-                    "移动包不应撤销向上解穿：" + player.position() + " / " + player.getKnownMovement());
-            listener.confirm(test, surface);
+        var ground = floor(test);
+        var start = place(player, ground);
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        var step = ground.offset(0, 1, 1);
+        for (var block : List.of(Blocks.STONE_SLAB.defaultBlockState(),
+                Blocks.STONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH), Blocks.WHITE_CARPET.defaultBlockState())) {
+            test.getLevel().setBlockAndUpdate(step, block);
+            player.setOnGround(true);
+            for (int i = 1; i <= 8; i++) {
+                player.move(MoverType.SELF, new Vec3(0, -0.08, 0.125));
+                test.assertTrue(Math.abs(player.getZ() - start.z - i * 0.125) < 1e-5, "水平移动被截断：" + block + " / " + i);
+            }
+            double height = block.getCollisionShape(test.getLevel(), step).max(Direction.Axis.Y);
+            test.assertTrue(Math.abs(player.getY() - start.y - height) < 1e-5 && player.onGround(), "未站稳：" + block);
+            player.move(MoverType.SELF, new Vec3(0, 0, -1));
+            player.move(MoverType.SELF, new Vec3(0, -1.1, 0));
+            test.assertTrue(player.onGround() && player.position().distanceToSqr(start) < 1e-10, "解析框阻碍落地：" + block);
         }
         test.succeed();
     }
@@ -219,16 +244,13 @@ public final class HitboxGameTests {
         var contact = start.add(0, 0, 1.5 - PlayerBody.shape(player).bounds().maxZ);
         player.setPos(contact);
         try (var listener = new MovementListener(player)) {
-            var slide = contact.add(0.25, 0, 0);
+            var slide = contact.add(0.25, 0, 0.125);
             test.assertTrue(test.getLevel().noCollision(player, player.getBoundingBox().move(0.25, 0, 0.125)), "测试终点应仅手臂触墙");
-            listener.moveTo(slide.add(0, 0, 0.125));
-            test.assertTrue(player.position().distanceToSqr(slide) < 1e-10 && player.getKnownMovement().distanceToSqr(0.25, 0, 0) < 1e-10,
-                    "移动包应保留切向滑移、截断入墙分量：" + player.position() + " / " + player.getKnownMovement());
+            listener.moveTo(slide);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(slide) < 1e-10,
+                    "仅手臂入墙不得触发传送修正：" + player.position());
             listener.moveTo(contact);
-            test.assertTrue(player.position().distanceToSqr(slide) < 1e-10, "确认前的旧移动包不得覆盖修正位置");
-            listener.confirm(test, slide);
-            listener.moveTo(contact);
-            test.assertTrue(listener.correction == null && player.position().distanceToSqr(contact) < 1e-10, "确认后应能继续沿墙移动");
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(contact) < 1e-10, "离墙时应可立即移动");
         }
         test.succeed();
     }
@@ -242,6 +264,77 @@ public final class HitboxGameTests {
             listener.moveTo(before.add(0.25, 0, 0.125));
             test.assertTrue(player.position().equals(before), "原版碰撞箱新进入墙体时仍应拒绝整包");
             listener.confirm(test, before);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void solidEntityUsesArm(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        var boat = new Boat(test.getLevel(), start.x, start.y + 1, start.z + 1.75);
+        test.getLevel().addFreshEntity(boat);
+        try {
+            player.move(MoverType.SELF, new Vec3(0, 0, 0.75));
+            double front = boat.getBoundingBox().minZ;
+            test.assertTrue(player.getBoundingBox().maxZ < front - 0.2 && Math.abs(PlayerContacts.searchBox(player).maxZ - front) < 1e-5,
+                    "实体障碍应由前伸的手臂挡住，不能使用原版框");
+            player.move(MoverType.SELF, new Vec3(0, 0, -0.25));
+            test.assertTrue(Math.abs(PlayerContacts.searchBox(player).maxZ - front + 0.25) < 1e-5, "手臂无法离开实体");
+        } finally {
+            boat.discard();
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void incomingEntityUsesArm(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test).north());
+        var mob = new Zombie(test.getLevel());
+        mob.setPos(start.add(0, 0, 1.6));
+        test.assertTrue(!mob.isWithinMeleeAttackRange(player), "站立时生物不应够到玩家");
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        test.assertTrue(mob.isWithinMeleeAttackRange(player), "生物近战未检测原版框外的手臂");
+        var boat = new Boat(test.getLevel(), start.x, start.y + 1, start.z + 1.45);
+        var cart = new Minecart(test.getLevel(), start.x, start.y + 1, start.z + 1.45);
+        test.getLevel().addNewPlayer(player);
+        try {
+            for (var vehicle : List.of(boat, cart)) {
+                vehicle.move(MoverType.SELF, new Vec3(0, 0, -0.6));
+                var contact = vehicle.getBoundingBox();
+                test.assertTrue(Math.abs(contact.minZ - PlayerContacts.searchBox(player).maxZ) < 1e-5,
+                        "载具主动移向玩家时未被手臂挡住：" + vehicle);
+                test.assertTrue(!test.getLevel().noCollision(vehicle, contact.move(0, 0, -0.125)), "载具位置复核漏掉手臂：" + vehicle);
+                vehicle.move(MoverType.SELF, new Vec3(0, 0, 0.25));
+                test.assertTrue(vehicle.getBoundingBox().minZ > PlayerContacts.searchBox(player).maxZ + 0.24, "载具未能脱离：" + vehicle);
+                test.assertTrue(test.getLevel().noCollision(vehicle), "载具脱离后位置复核仍有阻挡：" + vehicle);
+            }
+        } finally {
+            test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketChecksEntity(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        var boat = new Boat(test.getLevel(), start.x, start.y + 1, start.z + 1.4);
+        test.getLevel().addFreshEntity(boat);
+        try (var listener = new MovementListener(player)) {
+            var target = start.add(0, 0, 0.2);
+            test.assertTrue(!boat.getBoundingBox().intersects(player.getBoundingBox().move(0, 0, 0.2)), "原版框不应与船相交");
+            test.assertTrue(!test.getLevel().noCollision(player, player.getBoundingBox().move(0, 0, 0.2)), "玩家位置复核漏掉手臂");
+            listener.moveTo(target);
+            listener.confirm(test, start);
+            boat.discard();
+            listener.moveTo(target);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(target) < 1e-10, "实体移走后仍有阻挡");
+        } finally {
+            boat.discard();
         }
         test.succeed();
     }
@@ -280,6 +373,7 @@ public final class HitboxGameTests {
 
     private static final class MeleeTarget extends FakePlayer implements AutoCloseable {
         int hits;
+        int interactions;
         boolean sneakingOnHit;
 
         MeleeTarget(GameTestHelper test, BlockPos ground) {
@@ -292,6 +386,18 @@ public final class HitboxGameTests {
         @Override
         public void close() {
             serverLevel().removePlayerImmediately(this, Entity.RemovalReason.DISCARDED);
+        }
+
+        @Override
+        public InteractionResult interact(Player player, InteractionHand hand) {
+            interactions++;
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        public InteractionResult interactAt(Player player, Vec3 point, InteractionHand hand) {
+            interactions++;
+            return InteractionResult.SUCCESS;
         }
 
         @Override
@@ -308,6 +414,51 @@ public final class HitboxGameTests {
         var player = actor(test);
         player.absMoveTo(target.getX() + distance, target.getY() + 1.29 - player.getEyeHeight(), target.getZ() + 0.48, -90, 0);
         return new MovementListener(player);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void interactWithArm(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var hand = InteractionHand.MAIN_HAND;
+            var use = ServerboundInteractPacket.createInteractionPacket(target, false, hand);
+            use.handle(listener);
+            test.assertTrue(target.interactions == 0, "背对玩家时不能仅凭编号交互");
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            var point = PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition());
+            if (point == null) {
+                test.fail("测试未瞄准手臂");
+                return;
+            }
+            var hit = ServerboundInteractPacket.createInteractionPacket(target, false, hand, point.subtract(target.position()));
+            hit.handle(listener);
+            use.handle(listener);
+            test.assertTrue(target.interactions == 2, "原版框外的手臂应可交互");
+            ServerboundInteractPacket.createInteractionPacket(target, false, hand, new Vec3(0, 0.8, 0.48)).handle(listener);
+            test.assertTrue(target.interactions == 2, "部件间的空隙不能作为交互点");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void sweepHitsArm(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test).north())) {
+            var attacker = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "sweep-test")) {
+                @Override
+                public float getAttackStrengthScale(float adjustTicks) { return 1; }
+            };
+            attacker.setPos(target.position().add(1.5, 0, 1.75));
+            attacker.setOnGround(true);
+            attacker.setSpeed(0.1f);
+            var sword = Items.IRON_SWORD.getDefaultInstance();
+            attacker.setItemInHand(InteractionHand.MAIN_HAND, sword);
+            var mob = new Zombie(test.getLevel());
+            mob.setPos(target.position().add(0, 0, 1.75));
+            var range = sword.getSweepHitBox(attacker, mob);
+            test.assertTrue(!range.intersects(target.getBoundingBox()) && PlayerContacts.touches(target, range), "横扫用例应仅覆盖手臂");
+            attacker.attack(mob);
+            test.assertTrue(target.hits == 1, "横扫未命中原版框外的手臂");
+        }
+        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)

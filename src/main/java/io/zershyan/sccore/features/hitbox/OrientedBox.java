@@ -2,11 +2,7 @@ package io.zershyan.sccore.features.hitbox;
 
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix3d;
 import org.joml.Matrix4fc;
-import org.joml.Quaterniond;
-import org.joml.Vector3d;
 
 /** 三条半边保留父骨非均匀缩放造成的斜切，面法线不一定平行于半边。 */
 public final class OrientedBox {
@@ -54,42 +50,7 @@ public final class OrientedBox {
         return point;
     }
 
-    double turn(OrientedBox next) {
-        double cosine = 1;
-        for (int i = 0; i < 3; i++) {
-            var a = edges[i];
-            var b = next.edges[i];
-            cosine = Math.min(cosine, a.dot(b) / Math.sqrt(a.lengthSqr() * b.lengthSqr()));
-        }
-        return cosine;
-    }
-
-    private Quaterniond orientation() {
-        var x = edges[0].scale(1 / edges[0].length());
-        var z = normals[2].scale(1 / normals[2].length());
-        var y = z.cross(x);
-        return new Matrix3d(x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z).getNormalizedRotation(new Quaterniond());
-    }
-
-    // 弧中点比直接插值角点多出弓高；直接线性插值会让旋转中的肢体缩短。
-    OrientedBox middle(OrientedBox other) {
-        var rotation = other.orientation().div(orientation()).normalize();
-        if (rotation.w < 0) rotation.mul(-1);
-        var axis = new Vec3(rotation.x, rotation.y, rotation.z);
-        var mid = center.lerp(other.center, 0.5).add(other.center.subtract(center).cross(axis).scale(0.5 / (1 + rotation.w)));
-        var half = new Quaterniond().slerp(rotation, 0.5);
-        var inverse = half.conjugate(new Quaterniond());
-        var basis = new Vec3[3];
-        for (int i = 0; i < 3; i++) {
-            var a = edges[i];
-            var b = other.edges[i];
-            var mean = half.transform(new Vector3d(a.x, a.y, a.z)).add(inverse.transform(new Vector3d(b.x, b.y, b.z))).mul(0.5);
-            basis[i] = new Vec3(mean.x, mean.y, mean.z);
-        }
-        return new OrientedBox(mid, basis[0], basis[1], basis[2]);
-    }
-
-    double radius(Vec3 axis) {
+    private double radius(Vec3 axis) {
         return Math.abs(axis.dot(edges[0])) + Math.abs(axis.dot(edges[1])) + Math.abs(axis.dot(edges[2]));
     }
 
@@ -129,68 +90,46 @@ public final class OrientedBox {
         return axis.lengthSqr() > 1e-24 && Math.abs(axis.dot(difference)) >= radius(axis) + other.radius(axis);
     }
 
-    /** 各分离轴上同时重叠的时间区间。已嵌入时记录最小推出方向；扫入时记录入口侧。 */
-    @Nullable Contact sweep(Vec3 from, OrientedBox target, Vec3 to, AABB block) {
-        var interval = new Contact(center.add(from).subtract(block.getCenter()), target.center.add(to).subtract(block.getCenter()), block);
-        for (var axis : WORLD) if (!interval.test(axis, this, target)) return null;
-        if (!interval.axes(this, this, target) || this != target && !interval.axes(target, this, target)) return null;
-        return interval.overlap && interval.correction <= EPS ? null : interval;
+    boolean intersects(AABB target) {
+        return new Sweep(target, Vec3.ZERO).test();
     }
 
-    static final class Contact {
-        private final Vec3 start, end, half;
-        private double enter = 0, exit = 1, shortest = Double.POSITIVE_INFINITY;
-        private Vec3 normal = Vec3.ZERO;
-        private double correction;
-        private boolean overlap = true;
+    // 只裁剪本次平移。起点已经相交时允许脱离，绝不反向平移模型。
+    double travel(AABB target, Vec3 delta) {
+        var sweep = new Sweep(target, delta);
+        return sweep.test() && sweep.enter >= 0 ? sweep.enter : 1;
+    }
 
-        private Contact(Vec3 start, Vec3 end, AABB block) {
-            this.start = start;
-            this.end = end;
-            half = new Vec3(block.getXsize() / 2, block.getYsize() / 2, block.getZsize() / 2);
+    private final class Sweep {
+        private final Vec3 separation, half, movement;
+        private double enter = Double.NEGATIVE_INFINITY, exit = 1;
+
+        private Sweep(AABB target, Vec3 movement) {
+            separation = target.getCenter().subtract(center);
+            half = new Vec3(target.getXsize(), target.getYsize(), target.getZsize()).scale(0.5);
+            this.movement = movement;
         }
 
-        double time() { return enter; }
-        Vec3 push() { return normal.scale(correction + EPS); }
-        boolean leaving(Vec3 movement) { return overlap && movement.dot(normal) >= -EPS; }
-
-        private boolean axes(OrientedBox frame, OrientedBox a, OrientedBox b) {
+        private boolean test() {
             for (int i = 0; i < 3; i++) {
-                if (!test(frame.normals[i], a, b)) return false;
-                for (var axis : WORLD) if (!test(frame.edges[i].cross(axis), a, b)) return false;
+                if (!axis(WORLD[i]) || !axis(normals[i])) return false;
+                for (var world : WORLD) if (!axis(edges[i].cross(world))) return false;
             }
             return true;
         }
 
-        private boolean test(Vec3 axis, OrientedBox a, OrientedBox b) {
+        private boolean axis(Vec3 axis) {
             double length = axis.length();
             if (length < 1e-12) return true;
-            double wall = Math.abs(axis.x) * half.x + Math.abs(axis.y) * half.y + Math.abs(axis.z) * half.z;
-            double ra = wall + a.radius(axis), rb = a == b ? ra : wall + b.radius(axis);
-            double p = start.dot(axis), q = end.dot(axis);
-            return side(axis, length, ra - p, rb - q) && side(axis, -length, ra + p, rb + q);
-        }
-
-        private boolean side(Vec3 axis, double length, double first, double last) {
-            double tolerance = EPS * Math.abs(length);
-            if (first <= tolerance) {
-                if (last <= tolerance) return false;
-                double time = Math.max(0, first / (first - last));
-                if (overlap || time > enter) {
-                    overlap = false;
-                    enter = time;
-                    normal = axis.scale(1 / length);
-                    correction = last / Math.abs(length);
-                }
-            } else {
-                if (last <= tolerance) exit = Math.min(exit, first / (first - last));
-                if (overlap && first / Math.abs(length) < shortest) {
-                    shortest = first / Math.abs(length);
-                    normal = axis.scale(1 / length);
-                    correction = last / Math.abs(length);
-                }
-            }
-            return enter < exit;
+            double reach = radius(axis) + Math.abs(axis.x) * half.x + Math.abs(axis.y) * half.y + Math.abs(axis.z) * half.z;
+            double distance = separation.dot(axis), speed = movement.dot(axis);
+            double tolerance = EPS * length;
+            if (Math.abs(speed) < tolerance) return Math.abs(distance) < reach - tolerance;
+            if (speed < 0) distance = -distance;
+            double gap = distance - reach;
+            enter = Math.max(enter, Math.abs(gap) < tolerance ? 0 : gap / Math.abs(speed));
+            exit = Math.min(exit, (distance + reach) / Math.abs(speed));
+            return exit > Math.max(0, enter);
         }
     }
 }

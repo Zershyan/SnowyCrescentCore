@@ -61,7 +61,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         displayed.approach(sample == null ? REST : sample, (float) -Math.expm1(-frameTicks / RESPONSE_TICKS));
         prepareModel(player, partial);
         if (!sourcePass && !SCCCompatFactory.YSM.hasBody(player)) {
-            ClientBody.translate(body, ClientBody.fit(player, model, new Matrix4f(body.last().pose()), displayed, origin));
+            ClientBody.capture(player, model, new Matrix4f(body.last().pose()), displayed);
         }
         body.pushPose();
         try {

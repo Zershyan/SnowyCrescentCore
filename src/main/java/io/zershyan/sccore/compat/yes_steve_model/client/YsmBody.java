@@ -79,7 +79,6 @@ public final class YsmBody {
         var bones = state.getNativeState().getBonePoses();
         if (bones.getBoneCount() != model.sortedBones().size()) return;
         var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
-        if (ClientBody.reuse(player, layout.geometry, position, stack)) return;
         var base = ClientBody.local(stack, position);
         var matrices = new Matrix4f[layout.indices.length];
         for (int i = 0; i < matrices.length; i++) {
@@ -95,7 +94,7 @@ public final class YsmBody {
         } catch (IllegalArgumentException invalidPose) {
             return;
         }
-        ClientBody.translate(stack, PlayerBody.render(player, sample, position));
+        PlayerBody.render(player, sample);
         if (player instanceof LocalPlayer local && player.tickCount != sent && local.connection.hasChannel(YsmFrame.TYPE)) {
             sent = player.tickCount;
             PacketDistributor.sendToServer(new YsmFrame(geometry.signature(), matrices));

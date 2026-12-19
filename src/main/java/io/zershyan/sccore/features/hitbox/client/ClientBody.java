@@ -27,27 +27,14 @@ public final class ClientBody {
 
     public static void prepare(AbstractClientPlayer player, PlayerModel<?> model, PoseStack stack, JointPose pose, float partial) {
         if (!PlayerPoseFrames.drawing(player, stack) || !PlayerBody.active(player)) return;
-        var position = player.getPosition(partial);
-        if (reuse(player, VanillaBody.model(slim(player)), position, stack)) return;
-        var base = local(stack, position);
-        var shift = fit(player, model, base, pose, position);
-        translate(stack, shift);
+        capture(player, model, local(stack, player.getPosition(partial)), pose);
     }
 
-    public static boolean reuse(AbstractClientPlayer player, Object model, Vec3 position, PoseStack stack) {
-        var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        boolean distant = !player.isLocalPlayer() && camera.distanceToSqr(position) > 32 * 32;
-        var offset = PlayerBody.cachedOffset(player, model, distant);
-        if (offset == null) return false;
-        translate(stack, offset);
-        return true;
-    }
-
-    public static Vec3 fit(AbstractClientPlayer player, PlayerModel<?> model, Matrix4f root, JointPose pose, Vec3 position) {
+    public static void capture(AbstractClientPlayer player, PlayerModel<?> model, Matrix4f root, JointPose pose) {
         var rig = VanillaBody.model(slim(player));
         var shape = rig.create(root, pose, part(model.head), part(model.body), part(model.leftArm), part(model.rightArm),
                 part(model.leftLeg), part(model.rightLeg));
-        return PlayerBody.render(player, new PlayerBody.Sample(rig, shape), position);
+        PlayerBody.render(player, new PlayerBody.Sample(rig, shape));
     }
 
     private static boolean slim(AbstractClientPlayer player) { return player.getSkin().model() == PlayerSkin.Model.SLIM; }
@@ -60,9 +47,5 @@ public final class ClientBody {
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         var delta = camera.subtract(position);
         return new Matrix4f(stack.last().pose()).translateLocal((float) delta.x, (float) delta.y, (float) delta.z);
-    }
-
-    public static void translate(PoseStack stack, Vec3 shift) {
-        if (shift.lengthSqr() != 0) stack.last().pose().translateLocal((float) shift.x, (float) shift.y, (float) shift.z);
     }
 }

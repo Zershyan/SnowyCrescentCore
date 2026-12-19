@@ -1,6 +1,7 @@
 package io.zershyan.sccore.compat.yes_steve_model;
 
 import com.elfmcys.ysm.capability.YsmAttachments;
+import com.elfmcys.ysm.model.catalog.source.CatalogLocation;
 import com.elfmcys.ysm.model.domain.PublishedModelId;
 import com.elfmcys.ysm.model.service.ServerModelService;
 import com.mojang.authlib.GameProfile;
@@ -9,14 +10,19 @@ import io.zershyan.sccore.features.hitbox.PlayerBody;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
 import java.util.UUID;
 
 @PrefixGameTestTemplate(false)
 public final class YsmHitboxGameTests {
-    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", timeoutTicks = 200)
+    // GameTestServer 不按 20 TPS 限速，首次转换内置模型的耗时不能按普通游戏刻估算。
+    private static final int MODEL_TIMEOUT = 100_000;
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", timeoutTicks = MODEL_TIMEOUT)
     public static void ysmModelGeometry(GameTestHelper test) {
         var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "ysm-body"));
         var info = player.getData(YsmAttachments.MODEL_INFO);
@@ -47,6 +53,34 @@ public final class YsmHitboxGameTests {
             info.setDisabled(true);
             test.assertTrue(YsmServer.sample(player, PlayerBody.REST) == null, "禁用模型后仍有旧碰撞");
         });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", timeoutTicks = MODEL_TIMEOUT)
+    public static void wineFoxBodies(GameTestHelper test) {
+        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), "ysm-fox"));
+        var info = player.getData(YsmAttachments.MODEL_INFO);
+        info.setDisabled(false);
+        var sequence = test.startSequence();
+        for (String outfit : List.of("07_jk", "11_salesperson", "18_wedding")) {
+            var location = CatalogLocation.parse("builtin:wine_fox/" + outfit);
+            sequence.thenWaitUntil(() -> {
+                var source = ServerModelService.current().flatMap(ServerModelService::catalog)
+                        .flatMap(catalog -> catalog.find(location))
+                        .orElseThrow(() -> new GameTestAssertException("未加载内置酒狐：" + outfit));
+                info.setModelAndTexture(source.modelId(), "default");
+            }).thenWaitUntil(() -> {
+                var sample = YsmServer.sample(player, PlayerBody.REST);
+                if (sample == null) throw new GameTestAssertException("未解析酒狐：" + outfit);
+                var shape = sample.shape();
+                test.assertTrue(shape.boxes().size() >= 10 && shape.boxes().size() <= 15, "服饰被当作独立实体部件：" + outfit);
+                test.assertTrue(shape.bounds().getZsize() < 0.4 && shape.bounds().getYsize() > 1.5, "衣物外沿或身高异常：" + outfit);
+                var waist = new Vec3(0, 0.95, 0);
+                var chest = new Vec3(0, 1.2, 0);
+                test.assertTrue(shape.boxes().stream().anyMatch(box -> box.contains(waist))
+                        && shape.boxes().stream().anyMatch(box -> box.contains(chest)), "躯干中空：" + outfit);
+            });
+        }
+        sequence.thenSucceed();
     }
 
     private static double minX(FakePlayer player) {

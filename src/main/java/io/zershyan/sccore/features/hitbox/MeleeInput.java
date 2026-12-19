@@ -26,10 +26,14 @@ public final class MeleeInput {
                 || player.isSpectator() || !PlayerBody.active(target)) return handler;
         return new Handler() {
             @Override
-            public void onInteraction(InteractionHand hand) { handler.onInteraction(hand); }
+            public void onInteraction(InteractionHand hand) {
+                if (PlayerContacts.canInteract(player, target, null)) handler.onInteraction(hand);
+            }
 
             @Override
-            public void onInteraction(InteractionHand hand, Vec3 point) { handler.onInteraction(hand, point); }
+            public void onInteraction(InteractionHand hand, Vec3 point) {
+                if (PlayerContacts.canInteract(player, target, point)) handler.onInteraction(hand, point);
+            }
 
             @Override
             public void onAttack() {
