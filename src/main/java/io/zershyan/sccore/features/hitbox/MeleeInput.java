@@ -1,7 +1,6 @@
 package io.zershyan.sccore.features.hitbox;
 
 import io.zershyan.sccore.registry.SCCAttachments;
-import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket.Handler;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,11 +15,11 @@ import java.util.UUID;
 
 /** 攻击包不带角度，原版可能在同一 tick 稍后才发送转向。每人至多等待一次移动输入。 */
 public final class MeleeInput {
-    private record Swing(ServerboundInteractPacket packet, UUID target, Vec3 eye, int tick, ItemStack weapon) {}
+    private record Swing(int entityId, UUID targetUuid, Vec3 eye, int tick, ItemStack weapon) {}
     private @Nullable Swing pending;
     private @Nullable Swing resolving;
 
-    public static Handler route(ServerPlayer player, Entity entity, ServerboundInteractPacket packet, Handler handler) {
+    public static Handler route(ServerPlayer player, Entity entity, Handler handler) {
         var input = player.getData(SCCAttachments.BODY).melee;
         input.pending = null;
         if (input.resolving != null || !(entity instanceof Player target) || target == player
@@ -38,7 +37,8 @@ public final class MeleeInput {
                 if (PlayerContacts.aimedPoint(player, target, eye) != null) {
                     handler.onAttack();
                 } else if (player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) {
-                    input.pending = new Swing(packet, target.getUUID(), eye, player.server.getTickCount(), player.getMainHandItem().copy());
+                    input.pending = new Swing(target.getId(), target.getUUID(), eye, player.server.getTickCount(),
+                            player.getMainHandItem().copy());
                 }
             }
         };
@@ -51,14 +51,17 @@ public final class MeleeInput {
         var swing = input.pending;
         if (swing == null) return;
         input.pending = null;
-        if (!movement.hasRotation() || player.server.getTickCount() - swing.tick > 1 || !player.isAlive() || player.isSpectator()
-                || !ItemStack.matches(swing.weapon, player.getMainHandItem())) return;
-        var entity = swing.packet.getTarget(player.serverLevel());
-        if (!(entity instanceof Player target) || !target.getUUID().equals(swing.target) || !PlayerBody.active(target)) return;
-        // 重新经过原版交互校验和攻击事件，不直接造成伤害，也不允许再次排队。
+        if (!movement.hasRotation() || player.server.getTickCount() - swing.tick > 1 || !player.isAlive() || player.isSpectator()) return;
+        var level = player.serverLevel();
+        var weapon = player.getMainHandItem();
+        if (!ItemStack.matches(swing.weapon, weapon) || !weapon.isItemEnabled(level.enabledFeatures())) return;
+        if (!(level.getEntity(swing.entityId) instanceof Player target) || !target.getUUID().equals(swing.targetUuid)
+                || !PlayerBody.active(target) || !level.getWorldBorder().isWithinBounds(target.blockPosition())
+                || !player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) return;
+        // 只结算攻击，让攻击事件复核射线；重放交互包会覆盖后到的潜行输入。
         input.resolving = swing;
         try {
-            swing.packet.handle(player.connection);
+            player.attack(target);
         } finally {
             input.resolving = null;
         }
@@ -67,6 +70,6 @@ public final class MeleeInput {
     static Vec3 attackOrigin(ServerPlayer player, Player target, Vec3 current) {
         var body = player.getExistingDataOrNull(SCCAttachments.BODY);
         var swing = body == null ? null : body.melee.resolving;
-        return swing != null && target.getUUID().equals(swing.target) ? swing.eye : current;
+        return swing != null && target.getUUID().equals(swing.targetUuid) ? swing.eye : current;
     }
 }

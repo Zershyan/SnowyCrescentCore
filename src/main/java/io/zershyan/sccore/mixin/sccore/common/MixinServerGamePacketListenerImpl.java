@@ -82,11 +82,16 @@ public abstract class MixinServerGamePacketListenerImpl {
             target = "Lnet/minecraft/network/protocol/game/ServerboundInteractPacket;dispatch(Lnet/minecraft/network/protocol/game/ServerboundInteractPacket$Handler;)V"))
     private void sccore$matchAttack(ServerboundInteractPacket packet, ServerboundInteractPacket.Handler handler,
                                     Operation<Void> original, @Local Entity target) {
-        original.call(packet, MeleeInput.route(player, target, packet, handler));
+        original.call(packet, MeleeInput.route(player, target, handler));
     }
 
-    @Inject(method = "handleMovePlayer", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER,
-            target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;lastGoodZ:D"))
+    // 骑乘分支只更新朝向，不写入步行分支的 lastGoodZ。
+    @Inject(method = "handleMovePlayer", require = 2, at = {
+            @At(value = "INVOKE", ordinal = 0, shift = At.Shift.AFTER,
+                    target = "Lnet/minecraft/server/level/ServerChunkCache;move(Lnet/minecraft/server/level/ServerPlayer;)V"),
+            @At(value = "FIELD", opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER,
+                    target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;lastGoodZ:D")
+    })
     private void sccore$acceptedMovement(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
         MeleeInput.afterMove(player, packet);
     }

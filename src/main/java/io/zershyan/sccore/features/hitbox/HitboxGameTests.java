@@ -10,20 +10,27 @@ import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -153,8 +160,8 @@ public final class HitboxGameTests {
     private static final class MovementListener extends ServerGamePacketListenerImpl implements AutoCloseable {
         private @Nullable ClientboundPlayerPositionPacket correction;
 
-        MovementListener(FakePlayer player) {
-            super(player.server, player.connection.getConnection(), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        MovementListener(ServerPlayer player) {
+            super(player.server, new Connection(PacketFlow.SERVERBOUND), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
             player.serverLevel().addNewPlayer(player);
         }
 
@@ -168,13 +175,17 @@ public final class HitboxGameTests {
         }
 
         void confirm(GameTestHelper test, Vec3 expected) {
+            confirm(test, expected, 25, -10);
+        }
+
+        void confirm(GameTestHelper test, Vec3 expected, float yaw, float pitch) {
             var packet = correction;
             if (packet == null) {
                 test.fail("未向客户端同步裁决位置");
                 return;
             }
             test.assertTrue(expected.distanceToSqr(packet.getX(), packet.getY(), packet.getZ()) < 1e-10
-                    && packet.getYRot() == 25 && packet.getXRot() == -10, "位置修正包应携带实际落点与朝向");
+                    && packet.getYRot() == yaw && packet.getXRot() == pitch, "位置修正包应携带实际落点与朝向");
             new ServerboundAcceptTeleportationPacket(packet.getId()).handle(this);
             correction = null;
             test.assertTrue(player.position().distanceToSqr(expected) < 1e-10, "确认后不应回退：" + player.position());
@@ -267,18 +278,28 @@ public final class HitboxGameTests {
         test.succeed();
     }
 
-    private static final class MeleeTarget extends FakePlayer {
+    private static final class MeleeTarget extends FakePlayer implements AutoCloseable {
         int hits;
+        boolean sneakingOnHit;
 
         MeleeTarget(GameTestHelper test, BlockPos ground) {
             super(test.getLevel(), new GameProfile(UUID.randomUUID(), "melee-target"));
             place(this, ground);
             SCCoreApi.animations(this).play(ARM, ARM, 10);
+            test.getLevel().addNewPlayer(this);
+        }
+
+        @Override
+        public void close() {
+            serverLevel().removePlayerImmediately(this, Entity.RemovalReason.DISCARDED);
         }
 
         @Override
         public boolean hurt(DamageSource source, float amount) {
-            if (source.getEntity() instanceof ServerPlayer && amount > 0) hits++;
+            if (source.getEntity() instanceof ServerPlayer attacker && amount > 0) {
+                hits++;
+                sneakingOnHit = attacker.isShiftKeyDown();
+            }
             return false;
         }
     }
@@ -291,9 +312,7 @@ public final class HitboxGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void meleePacketOrder(GameTestHelper test) {
-        var target = new MeleeTarget(test, floor(test));
-        test.getLevel().addNewPlayer(target);
-        try (var listener = attacker(test, target, 2.1)) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
             var attack = ServerboundInteractPacket.createAttackPacket(target, false);
             var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
             turn.handle(listener);
@@ -312,8 +331,66 @@ public final class HitboxGameTests {
             new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
             test.assertTrue(target.hits == 3 && PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition()) == null,
                     "同包侧移与转向应使用点击时的眼位，不应改从侧移后瞄准");
-        } finally {
-            test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleePreservesSneakOnHit(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
+            new ServerboundPlayerCommandPacket(listener.player, ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY).handle(listener);
+            test.assertTrue(listener.player.isShiftKeyDown() && target.hits == 0, "转向前应已按下潜行且尚未命中");
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.hits == 1 && target.sneakingOnHit && listener.player.isShiftKeyDown(),
+                    "补判命中时和命中后都应保留新按下的潜行");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleePreservesSneakReleaseOnMiss(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            ServerboundInteractPacket.createAttackPacket(target, true).handle(listener);
+            test.assertTrue(listener.player.isShiftKeyDown(), "初次交互应读取包内潜行状态");
+            new ServerboundPlayerCommandPacket(listener.player, ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY).handle(listener);
+            test.assertFalse(listener.player.isShiftKeyDown(), "转向前应已松开潜行");
+            new ServerboundMovePlayerPacket.Rot(0, 0, false).handle(listener);
+            test.assertTrue(target.hits == 0 && !listener.player.isShiftKeyDown(), "补判未命中时不得恢复点击时的潜行");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleeWhileRiding(GameTestHelper test) {
+        var level = test.getLevel();
+        var ground = floor(test);
+        var rider = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "melee-rider"),
+                ClientInformation.createDefault());
+        var start = Vec3.atBottomCenterOf(ground.above()).add(2.1, 0, 0);
+        var cart = new Minecart(level, start.x, start.y, start.z);
+        rider.absMoveTo(start.x, start.y, start.z, -90, 0);
+        try (var target = new MeleeTarget(test, ground); var listener = new MovementListener(rider)) {
+            test.assertTrue(rider.startRiding(cart, true), "应能乘坐矿车");
+            var seat = rider.position();
+            listener.confirm(test, seat, rider.getYRot(), rider.getXRot());
+            float pitch = (float) Math.toDegrees(Math.atan2(rider.getEyeY() - target.getEyeY(), 2.1));
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, pitch, false);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 0, "骑乘时不能仅凭目标编号命中");
+            turn.handle(listener);
+            test.assertTrue(rider.isPassenger() && rider.position().equals(seat) && rider.getYRot() == 90, "骑乘应只接受转向");
+            test.assertTrue(target.hits == 1, "骑乘时先攻击后转向应补判一次");
+            turn.handle(listener);
+            test.assertTrue(target.hits == 1, "后续骑乘转向不得重复结算");
+            attack.handle(listener);
+            test.assertTrue(target.hits == 2, "骑乘时先转向后攻击应立即结算");
+            new ServerboundMovePlayerPacket.Rot(-90, 0, false).handle(listener);
+            attack.handle(listener);
+            new ServerboundMovePlayerPacket.StatusOnly(false).handle(listener);
+            turn.handle(listener);
+            test.assertTrue(target.hits == 2, "骑乘时不含转向的移动也应消耗等待机会");
         }
         test.succeed();
     }
@@ -321,16 +398,13 @@ public final class HitboxGameTests {
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void meleePacketExpires(GameTestHelper test) {
         var target = new MeleeTarget(test, floor(test));
-        test.getLevel().addNewPlayer(target);
         var listener = attacker(test, target, 2.1);
         ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
         test.runAfterDelay(2, () -> {
-            try (listener) {
+            try (target; listener) {
                 new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
                 test.assertTrue(target.hits == 0, "过期攻击不能由后续转向补命中");
                 test.succeed();
-            } finally {
-                test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
             }
         });
     }
@@ -338,9 +412,7 @@ public final class HitboxGameTests {
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void meleePacketLimits(GameTestHelper test) {
         var ground = floor(test);
-        var target = new MeleeTarget(test, ground);
-        test.getLevel().addNewPlayer(target);
-        try {
+        try (var target = new MeleeTarget(test, ground)) {
             var attack = ServerboundInteractPacket.createAttackPacket(target, false);
             var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
             try (var listener = attacker(test, target, 3.75)) {
@@ -349,6 +421,12 @@ public final class HitboxGameTests {
                 turn.handle(listener);
                 attack.handle(listener);
                 test.assertTrue(target.hits == 0, "两种包序均不得越距命中");
+            }
+            try (var listener = attacker(test, target, 2.1)) {
+                attack.handle(listener);
+                listener.player.setItemInHand(InteractionHand.MAIN_HAND, Items.STICK.getDefaultInstance());
+                turn.handle(listener);
+                test.assertTrue(target.hits == 0, "等待转向时更换主手物品应取消攻击");
             }
             try (var listener = attacker(test, target, 2.1)) {
                 attack.handle(listener);
@@ -368,8 +446,6 @@ public final class HitboxGameTests {
                 attack.handle(listener);
                 test.assertTrue(target.hits == 0, "两种包序均不得隔墙命中");
             }
-        } finally {
-            test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
         }
         test.succeed();
     }
