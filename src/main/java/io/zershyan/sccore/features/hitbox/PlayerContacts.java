@@ -62,12 +62,21 @@ public final class PlayerContacts {
         return result;
     }
 
+    static @Nullable Vec3 aimedPoint(ServerPlayer attacker, Player target, Vec3 start) {
+        var end = start.add(attacker.getLookAngle().scale(attacker.entityInteractionRange()));
+        return PlayerBody.shape(target).clip(target.position(), start, end);
+    }
+
     public static boolean canAttack(ServerPlayer attacker, Player target) {
-        var start = attacker.getEyePosition();
-        double reach = attacker.entityInteractionRange();
-        var end = start.add(attacker.getLookAngle().scale(reach));
-        var point = PlayerBody.shape(target).clip(target.position(), start, end);
-        if (point == null) return false;
+        var eye = attacker.getEyePosition();
+        var start = MeleeInput.attackOrigin(attacker, target, eye);
+        var point = aimedPoint(attacker, target, start);
+        // 同包转向和移动时，射线从点击时的眼位出发；移动后也必须仍在范围内且无遮挡。
+        return point != null && visible(attacker, start, point) && (start.equals(eye) || visible(attacker, eye, point));
+    }
+
+    private static boolean visible(ServerPlayer attacker, Vec3 start, Vec3 point) {
+        if (!point.closerThan(start, attacker.entityInteractionRange())) return false;
         var obstruction = attacker.level().clip(new ClipContext(start, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, attacker));
         return obstruction.getType() == HitResult.Type.MISS;
     }
