@@ -33,12 +33,11 @@ public final class MeleeInput {
 
             @Override
             public void onAttack() {
-                var eye = player.getEyePosition();
-                if (PlayerContacts.aimedPoint(player, target, eye) != null) {
+                if (PlayerContacts.canAttack(player, target)) {
                     handler.onAttack();
                 } else if (player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) {
-                    input.pending = new Swing(target.getId(), target.getUUID(), eye, player.server.getTickCount(),
-                            player.getMainHandItem().copy());
+                    input.pending = new Swing(target.getId(), target.getUUID(), player.getEyePosition(),
+                            player.server.getTickCount(), player.getMainHandItem().copy());
                 }
             }
         };

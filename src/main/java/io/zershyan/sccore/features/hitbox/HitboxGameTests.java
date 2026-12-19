@@ -336,6 +336,37 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleeTurnsAboveSlab(GameTestHelper test) {
+        var ground = floor(test);
+        var player = actor(test);
+        test.getLevel().setBlockAndUpdate(ground.east(2), Blocks.STONE.defaultBlockState());
+        place(player, ground.east(2));
+        test.getLevel().setBlockAndUpdate(ground.offset(1, 2, 0), Blocks.STONE_SLAB.defaultBlockState());
+        try (var target = new MeleeTarget(test, ground); var listener = new MovementListener(player)) {
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var blocked = new ServerboundMovePlayerPacket.Rot(90, 15, true);
+            var clear = new ServerboundMovePlayerPacket.Rot(90, 0, true);
+            blocked.handle(listener);
+            test.assertTrue(PlayerContacts.aimedPoint(player, target, player.getEyePosition()) != null
+                    && !PlayerContacts.canAttack(player, target), "旧射线应与目标相交，但被半砖挡住");
+            attack.handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 12, true).handle(listener);
+            clear.handle(listener);
+            test.assertTrue(target.hits == 0, "首次转向仍有遮挡时不能穿过半砖或继续等待");
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "先抬头再攻击应立即命中半砖上方的头部");
+            blocked.handle(listener);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "旧射线不能隔着半砖命中");
+            clear.handle(listener);
+            test.assertTrue(target.hits == 2, "先攻击再抬头也应命中同一目标的头部");
+            clear.handle(listener);
+            test.assertTrue(target.hits == 2, "后续转向不得重复结算");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void meleePreservesSneakOnHit(GameTestHelper test) {
         try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
             ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
