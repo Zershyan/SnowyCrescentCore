@@ -6,6 +6,7 @@ import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
+import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -13,11 +14,13 @@ import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -38,11 +41,13 @@ import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 public final class HitboxGameTests {
     private static final ResourceLocation ARM = SCCore.id("gametest/extended_arm");
     private static final ResourceLocation SHIFT = SCCore.id("gametest/through_wall");
+    private static final ResourceLocation OUTSIDE = SCCore.id("gametest/outside_body");
     private static final ResourceLocation DASH = SCCore.id("gametest/arm_dash");
 
     public static void registerPoses(RegisterAnimationMovementsEvent event) {
         event.registerPose(ARM, AnimationClip.builder(10).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0).build());
         event.registerPose(SHIFT, AnimationClip.builder(10).key(ROOT, Z, 0, -48).build());
+        event.registerPose(OUTSIDE, AnimationClip.builder(10).key(ROOT, Z, 0, -96).build());
         event.register(DASH, AnimationClip.builder(2).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0)
                 .movement(AnimationClip.MovementChannel.Z, 0, 0).movement(AnimationClip.MovementChannel.Z, 1, 4).build());
     }
@@ -95,6 +100,52 @@ public final class HitboxGameTests {
         player.setPos(start.add(0, -0.125, 0));
         player.move(MoverType.SELF, new Vec3(0, -2, 0));
         test.assertTrue(Math.abs(player.getY() - start.y) < 1e-5, "脚已压入地板时应向上脱离：" + player.position());
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void outsidePoseFollowsMovement(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        SCCoreApi.animations(player).play(OUTSIDE, OUTSIDE, 10);
+        var center = PlayerContacts.searchBox(player).getCenter();
+        var step = new Vec3(0.375, 0, 0);
+        player.move(MoverType.SELF, step);
+        test.assertTrue(player.position().distanceToSqr(start.add(step)) < 1e-10, "超界姿态不应冻结空地平移");
+        test.runAfterDelay(1, () -> {
+            var bounds = PlayerContacts.searchBox(player);
+            test.assertTrue(bounds.intersects(player.getBoundingBox()) && bounds.getCenter().distanceToSqr(center.add(step)) < 1e-10,
+                    "持续超界时，回退碰撞箱应随脚点移动而非留在原地：" + bounds);
+            test.succeed();
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void outsidePoseAllowsFalling(GameTestHelper test) {
+        var player = actor(test);
+        var surface = place(player, floor(test));
+        player.setPos(surface.add(0, 1, 0));
+        SCCoreApi.animations(player).play(OUTSIDE, OUTSIDE, 10);
+        player.removeData(SCCAttachments.BODY);
+        player.move(MoverType.SELF, new Vec3(0, -0.375, 0));
+        test.assertTrue(Math.abs(player.getY() - surface.y - 0.625) < 1e-5 && !player.onGround(), "无历史姿态时不得悬空");
+        player.move(MoverType.SELF, new Vec3(0, -2, 0));
+        test.assertTrue(player.onGround() && Math.abs(player.getY() - surface.y) < 1e-5, "回退碰撞箱应在地板上落地");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void outsidePoseStillStopsAtWall(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        var animation = SCCoreApi.animations(player);
+        animation.play(ARM, ARM, 10);
+        double extent = PlayerBody.shape(player).bounds().maxZ;
+        animation.play(ARM, OUTSIDE, 10);
+        player.move(MoverType.SELF, new Vec3(0, 0, 4));
+        double travel = player.getZ() - start.z;
+        test.assertTrue(extent > 0.5 && travel > 0 && Math.abs(travel + extent - 1.5) < 1e-5,
+                "超界后仍应由上一安全姿态的手臂挡墙：" + travel);
         test.succeed();
     }
 
@@ -213,6 +264,113 @@ public final class HitboxGameTests {
         player.attackAnim = 0.15f;
         var swinging = model.sample(player, PlayerBody.REST);
         test.assertTrue(swinging.bounds().maxZ > idle + 0.2, "服务端挥臂时未更新手部范围");
+        test.succeed();
+    }
+
+    private static final class MeleeTarget extends FakePlayer {
+        int hits;
+
+        MeleeTarget(GameTestHelper test, BlockPos ground) {
+            super(test.getLevel(), new GameProfile(UUID.randomUUID(), "melee-target"));
+            place(this, ground);
+            SCCoreApi.animations(this).play(ARM, ARM, 10);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            if (source.getEntity() instanceof ServerPlayer && amount > 0) hits++;
+            return false;
+        }
+    }
+
+    private static MovementListener attacker(GameTestHelper test, MeleeTarget target, double distance) {
+        var player = actor(test);
+        player.absMoveTo(target.getX() + distance, target.getY() + 1.29 - player.getEyeHeight(), target.getZ() + 0.48, -90, 0);
+        return new MovementListener(player);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleePacketOrder(GameTestHelper test) {
+        var target = new MeleeTarget(test, floor(test));
+        test.getLevel().addNewPlayer(target);
+        try (var listener = attacker(test, target, 2.1)) {
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            turn.handle(listener);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "先转向应立即命中伸出的手臂");
+            new ServerboundMovePlayerPacket.Rot(-90, 0, false).handle(listener);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "没有对应转向不能凭目标编号命中");
+            turn.handle(listener);
+            test.assertTrue(target.hits == 2, "先攻击、后转向也应命中同一手臂");
+            turn.handle(listener);
+            test.assertTrue(target.hits == 2, "后续转向不能重复结算");
+            new ServerboundMovePlayerPacket.Rot(-90, 0, false).handle(listener);
+            attack.handle(listener);
+            var step = listener.player.position().add(0, 0, 0.25);
+            new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
+            test.assertTrue(target.hits == 3 && PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition()) == null,
+                    "同包侧移与转向应使用点击时的眼位，不应改从侧移后瞄准");
+        } finally {
+            test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleePacketExpires(GameTestHelper test) {
+        var target = new MeleeTarget(test, floor(test));
+        test.getLevel().addNewPlayer(target);
+        var listener = attacker(test, target, 2.1);
+        ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
+        test.runAfterDelay(2, () -> {
+            try (listener) {
+                new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+                test.assertTrue(target.hits == 0, "过期攻击不能由后续转向补命中");
+                test.succeed();
+            } finally {
+                test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
+            }
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void meleePacketLimits(GameTestHelper test) {
+        var ground = floor(test);
+        var target = new MeleeTarget(test, ground);
+        test.getLevel().addNewPlayer(target);
+        try {
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            try (var listener = attacker(test, target, 3.75)) {
+                test.assertTrue(listener.player.canInteractWithEntity(PlayerContacts.searchBox(target), 1), "越距用例应通过原版粗筛");
+                attack.handle(listener);
+                turn.handle(listener);
+                attack.handle(listener);
+                test.assertTrue(target.hits == 0, "两种包序均不得越距命中");
+            }
+            try (var listener = attacker(test, target, 2.1)) {
+                attack.handle(listener);
+                var away = listener.player.position().add(1.65, 0, 0);
+                new ServerboundMovePlayerPacket.PosRot(away.x, away.y, away.z, 90, 0, false).handle(listener);
+                test.assertTrue(target.hits == 0, "转向时已移出攻击距离，不能用旧眼位越距命中");
+            }
+            try (var listener = attacker(test, target, 2.1)) {
+                attack.handle(listener);
+                new ServerboundMovePlayerPacket.Rot(0, 0, false).handle(listener);
+                turn.handle(listener);
+                test.assertTrue(target.hits == 0, "首个转向仍未命中时，不得继续等待");
+                new ServerboundMovePlayerPacket.Rot(-90, 0, false).handle(listener);
+                test.getLevel().setBlockAndUpdate(ground.offset(1, 2, 0), Blocks.STONE.defaultBlockState());
+                attack.handle(listener);
+                turn.handle(listener);
+                attack.handle(listener);
+                test.assertTrue(target.hits == 0, "两种包序均不得隔墙命中");
+            }
+        } finally {
+            test.getLevel().removePlayerImmediately(target, Entity.RemovalReason.DISCARDED);
+        }
         test.succeed();
     }
 

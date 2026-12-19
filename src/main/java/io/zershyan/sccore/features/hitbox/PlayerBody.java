@@ -24,6 +24,7 @@ public final class PlayerBody {
     static final double REACH = 4;
     private static final int MAX_OBSTACLES = 128;
     private static Function<Player, Sample> client = player -> vanilla(player, REST, false);
+    final MeleeInput melee = new MeleeInput();
     private @Nullable Level level;
     private @Nullable Sample safe;
     private @Nullable AnimationLayers layers;
@@ -31,7 +32,7 @@ public final class PlayerBody {
     private Vec3 origin = Vec3.ZERO;
     private long tick = -1;
     private @Nullable Boolean slim;
-    private boolean rendered, blocked;
+    private boolean rendered, poseRejected;
 
     public static void installClient(Function<Player, Sample> sampler) { client = sampler; }
 
@@ -83,7 +84,7 @@ public final class PlayerBody {
 
     public static @Nullable Vec3 cachedOffset(Player player, Object model, boolean distant) {
         var state = player.getExistingDataOrNull(SCCAttachments.BODY);
-        if (state == null || !state.rendered || state.blocked || state.tick != player.level().getGameTime()
+        if (state == null || !state.rendered || state.poseRejected || state.tick != player.level().getGameTime()
                 || !state.matches(player, player.getExistingDataOrNull(SCCAttachments.SYNCED))) return null;
         var frame = state.safe;
         if (frame == null || frame.model != model || !distant && frame.shape.boxes().size() <= 64) return null;
@@ -93,7 +94,7 @@ public final class PlayerBody {
     public static Vec3 render(Player player, Sample sample, Vec3 position) {
         var body = player.getData(SCCAttachments.BODY);
         var result = body.update(player, sample, position, true);
-        if (!body.blocked) return result.offset();
+        if (!body.poseRejected) return result.offset();
         return result.bounds().getCenter().subtract(sample.shape.bounds().getCenter());
     }
 
@@ -108,11 +109,19 @@ public final class PlayerBody {
         layers = player.getExistingDataOrNull(SCCAttachments.SYNCED);
         localLayers = player.level().isClientSide ? player.getExistingDataOrNull(SCCAttachments.LOCAL) : null;
         rendered = drawing;
-        var fitted = fit(player, position, before, next.shape, drawing && player.isLocalPlayer());
-        blocked = fitted == null;
-        if (fitted != null) safe = new Sample(next.model, fitted);
-        else if (before != null) safe = new Sample(next.model, before);
-        else safe = vanilla(player, REST, false);
+        boolean local = drawing && player.isLocalPlayer();
+        var fitted = fit(player, position, before, next.shape, local);
+        poseRejected = fitted == null;
+        if (fitted != null) {
+            safe = new Sample(next.model, fitted);
+        } else if (previous != null) {
+            // before 是扫掠起点；回退必须保留相对脚点的姿态，否则身体会留在原地。
+            safe = previous;
+        } else {
+            var rest = vanilla(player, REST, next.model == VanillaBody.model(true));
+            var fallback = fit(player, position, null, rest.shape, local);
+            safe = fallback == null ? rest : new Sample(rest.model, fallback);
+        }
         return safe.shape;
     }
 
@@ -182,7 +191,7 @@ public final class PlayerBody {
             if (recovery != null) return recovery;
             vanilla = solver.slide(anchor, vanilla);
         }
-        return player.getData(SCCAttachments.BODY).blocked ? Vec3.ZERO : solver.slide(shape, vanilla);
+        return solver.slide(shape, vanilla);
     }
 
     private static @Nullable Vec3 recover(Player player, BodyShape anchor, ContactSolver solver) {

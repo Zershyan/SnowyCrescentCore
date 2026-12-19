@@ -3,11 +3,15 @@ package io.zershyan.sccore.mixin.sccore.common;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.hitbox.MeleeInput;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
 import io.zershyan.sccore.features.hitbox.PlayerContacts;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
@@ -18,6 +22,7 @@ import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.AABB;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -71,6 +76,19 @@ public abstract class MixinServerGamePacketListenerImpl {
     @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
     private AABB sccore$interactionBounds(Entity target, Operation<AABB> original) {
         return target instanceof Player other && PlayerBody.active(other) ? PlayerContacts.searchBox(other) : original.call(target);
+    }
+
+    @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ServerboundInteractPacket;dispatch(Lnet/minecraft/network/protocol/game/ServerboundInteractPacket$Handler;)V"))
+    private void sccore$matchAttack(ServerboundInteractPacket packet, ServerboundInteractPacket.Handler handler,
+                                    Operation<Void> original, @Local Entity target) {
+        original.call(packet, MeleeInput.route(player, target, packet, handler));
+    }
+
+    @Inject(method = "handleMovePlayer", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER,
+            target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;lastGoodZ:D"))
+    private void sccore$acceptedMovement(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
+        MeleeInput.afterMove(player, packet);
     }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
