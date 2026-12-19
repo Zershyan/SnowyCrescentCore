@@ -2,7 +2,6 @@ package io.zershyan.sccore.compat.yes_steve_model.client;
 
 import com.elfmcys.ysm.capability.PlayerAnimatableCapability;
 import com.elfmcys.ysm.capability.YsmClientAttachments;
-import com.elfmcys.ysm.config.ClientConfig;
 import com.elfmcys.ysm.geckolib3.geo.GeoRenderData;
 import com.elfmcys.ysm.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.ysm.proto.mixel.asset.model.data.GeoModelProto;
@@ -18,6 +17,7 @@ import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -52,10 +52,6 @@ public final class YsmBody {
         return model == null ? null : MODELS.get(model.getModel());
     }
 
-    public static boolean hasModel(LocalPlayer player) {
-        return !ClientConfig.DISABLE_SELF_MODEL.get() && layout(YsmClientAttachments.playerAnimatable(player).orElse(null)) != null;
-    }
-
     public static @Nullable PlayerBody.Sample sample(AbstractClientPlayer player, JointPose pose) {
         var owner = YsmClientAttachments.playerAnimatable(player).orElse(null);
         if (owner == null) return null;
@@ -70,22 +66,26 @@ public final class YsmBody {
         if (!PlayerPoseFrames.drawing(player, stack) || !PlayerBody.active(player)) return;
         var ctx = data.ctx;
         if (ctx.irisShadow() || ctx.inventory() || ctx.paperDoll() || ctx.offScreen()) return;
-        if ((!ctx.level() || ctx.firstPersonMod()) && YsmFirstPerson.frame(data) == null) return;
+        if (!ctx.level() || ctx.firstPersonMod()) return;
+        var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
+        ClientBody.translate(stack, fit(player, data, position, ClientBody.local(stack, position)));
+    }
+
+    static Vec3 fit(AbstractClientPlayer player, GeoRenderData data, Vec3 position, Matrix4f base) {
         var state = data.modelState;
-        if (!state.isValid()) return;
+        if (!state.isValid()) return Vec3.ZERO;
         var model = state.getModel();
         var layout = MODELS.get(model);
-        if (layout == null) return;
+        if (layout == null) return Vec3.ZERO;
         var bones = state.getNativeState().getBonePoses();
-        if (bones.getBoneCount() != model.sortedBones().size()) return;
-        var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
-        if (ClientBody.reuse(player, layout.geometry, position, stack)) return;
-        var base = ClientBody.local(stack, position);
+        if (bones.getBoneCount() != model.sortedBones().size()) return Vec3.ZERO;
+        var cached = ClientBody.cachedOffset(player, layout.geometry, position);
+        if (cached != null) return cached;
         var matrices = new Matrix4f[layout.indices.length];
         for (int i = 0; i < matrices.length; i++) {
             var transform = bones.getPose(layout.indices[i], new Matrix4f());
             base.mulAffine(transform, transform);
-            if (!transform.isFinite() || Math.abs(transform.determinant3x3()) < 1e-6f) return;
+            if (!transform.isFinite() || Math.abs(transform.determinant3x3()) < 1e-6f) return Vec3.ZERO;
             matrices[i] = transform;
         }
         var geometry = layout.geometry;
@@ -93,12 +93,13 @@ public final class YsmBody {
         try {
             sample = new PlayerBody.Sample(geometry, geometry.shape(matrices));
         } catch (IllegalArgumentException invalidPose) {
-            return;
+            return Vec3.ZERO;
         }
-        ClientBody.translate(stack, PlayerBody.render(player, sample, position));
+        var offset = PlayerBody.render(player, sample, position);
         if (player instanceof LocalPlayer local && player.tickCount != sent && local.connection.hasChannel(YsmFrame.TYPE)) {
             sent = player.tickCount;
             PacketDistributor.sendToServer(new YsmFrame(geometry.signature(), matrices));
         }
+        return offset;
     }
 }

@@ -74,6 +74,15 @@ public final class YsmChecks {
                 bone("LeftArm", "UpperBody"), bone("LeftForeArm", "LeftArm"), bone("Sleeve", "LeftForeArm"),
                 bone("RightArm", "UpperBody"), bone("RightHandLocator", "RightArm"), bone("RightLeg", "AllBody"));
         var layout = YsmPose.layout(bones);
+        check(layout.eye() == 4 && !layout.visible(layout.eye(), true), "必须在隐藏前取到 Head 支点");
+        near(layout.eyeHeight(), 3.625);
+        var locator = bone("ViewLocator", "Head");
+        locator.pivot().set(1, 7, -14);
+        var tall = YsmPose.layout(List.of(bone("Head", ""), locator));
+        check(tall.eye() == 0 && tall.eyeHeight() == 7, "定位器只能调整眼高，镜头应留在真实头骨上");
+        check(YsmPose.layout(List.of(bone("ViewLocator", ""))).eye() == 0, "无头骨时应保留定位器回退");
+        check(YsmPose.layout(List.of(bone("AllHead", ""))).eye() == 0, "只有 AllHead 时应使用其支点");
+        check(YsmPose.layout(List.of(bone("Root", ""))).eye() == -1, "缺头模型不能绑定到脚底");
         check(layout.joints()[0] == null && layout.joints()[1] == ROOT && layout.joints()[4] == HEAD,
                 "YSM 第一人称不能改变全身关节映射");
         for (int i = 0; i < bones.size(); i++) {

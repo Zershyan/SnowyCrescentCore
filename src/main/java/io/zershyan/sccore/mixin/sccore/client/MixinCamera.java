@@ -1,6 +1,9 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.zershyan.sccore.features.animation.client.AnimationCamera;
+import io.zershyan.sccore.features.animation.client.FirstPersonAim;
 import io.zershyan.sccore.features.cinematics.CinematicSampler.View;
 import io.zershyan.sccore.features.cinematics.client.CinematicController;
 import io.zershyan.sccore.handler.client.FirstPersonHandler;
@@ -27,6 +30,12 @@ public abstract class MixinCamera {
 
     @Shadow
     protected abstract float getMaxZoom(float distance);
+
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getEyeHeight()F"))
+    private float sccore$vanillaEye(Entity entity, Operation<Float> original) {
+        // 保留原版眼高插值，不把上一帧头骨位移再次叠加到第三人称和防穿墙起点。
+        return FirstPersonAim.offset(entity) == null ? original.call(entity) : entity.getEyeHeight(entity.getPose());
+    }
 
     @Inject(method = "setup", at = @At("TAIL"))
     private void sccore$applyView(BlockGetter level, Entity entity, boolean thirdPerson, boolean reverse, float partial, CallbackInfo ci) {

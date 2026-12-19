@@ -28,6 +28,10 @@ public final class AnimationPose implements JointPose {
         return (mask & (1 << joint.ordinal())) != 0;
     }
 
+    public boolean overrides(Joint joint, Channel channel) {
+        return weights[joint.ordinal() * STRIDE + channel.ordinal()] >= 1;
+    }
+
     @Override
     public float resolve(Joint joint, Channel channel, float base) {
         int index = joint.ordinal() * STRIDE + channel.ordinal();

@@ -8,7 +8,7 @@ import org.joml.Quaternionf;
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
 
 public final class JointTransform {
-    public static final float HIP = 12, MIDDLE = 6, END = 10;
+    public static final float HIP = 12, MIDDLE = 6, END = 10, EYE = 3.625f;
 
     public static Quaternionf rotation(JointPose pose, Joint joint, float weight) {
         var rotation = new Quaternionf().rotationZYX(pose.resolve(joint, ROLL, 0), pose.resolve(joint, YAW, 0), pose.resolve(joint, PITCH, 0));

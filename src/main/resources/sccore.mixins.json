@@ -6,6 +6,7 @@
 	"plugin": "io.zershyan.sccore.mixin.SCCoreMixinPlugin",
 	"mixins": [
 		"sccore.common.MixinEntity",
+		"sccore.common.MixinItem",
 		"sccore.common.MixinLivingEntity",
 		"sccore.common.MixinProjectileUtil",
 		"sccore.common.MixinMob",
@@ -14,8 +15,10 @@
 	],
 	"client": [
 		"sccore.client.MixinCamera",
+		"sccore.client.MixinEntity",
 		"sccore.client.MixinEntityRenderDispatcher",
 		"sccore.client.MixinMouseHandler",
+		"sccore.client.MixinMultiPlayerGameMode",
 		"sccore.client.MixinGameRenderer",
 		"sccore.client.MixinClientLevelData",
 		"sccore.client.MixinLevel",
@@ -24,6 +27,7 @@
 		"sccore.client.MixinLivingEntityRenderer",
 		"sccore.client.MixinAgeableListModel",
 		"sccore.client.MixinPlayerModel",
+		"yes_steve_model.client.MixinCustomPlayerRenderer",
 		"yes_steve_model.client.MixinRenderUtil",
 		"yes_steve_model.client.MixinPlayerAnimatableCapability",
 		"yes_steve_model.client.MixinGeoModel",

@@ -1,6 +1,7 @@
 package io.zershyan.sccore.registry;
 
 import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.features.hitbox.InteractionRay;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicEditorPackets;
 import io.zershyan.sccore.registry.packet.cinematics.CinematicPackets;
 import io.zershyan.sccore.compat.SCCCompatFactory;
@@ -25,6 +26,7 @@ public class SCCPackets {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
         CinematicPackets.doRegister(registrar);
         CinematicEditorPackets.doRegister(registrar);
+        InteractionRay.doRegister(registrar);
         SCCCompatFactory.registerNetwork(registrar);
     }
 

@@ -3,6 +3,7 @@ package io.zershyan.sccore.features.animation;
 import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.features.animation.client.PoseChecks;
+import io.zershyan.sccore.features.animation.client.FirstPersonAimChecks;
 import io.zershyan.sccore.features.animation.client.vanilla.VanillaChecks;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.clip.AnimationJson;
@@ -29,6 +30,7 @@ public final class AnimationChecks {
         AnimationTrackChecks.run();
         PoseChecks.run();
         VanillaChecks.run();
+        FirstPersonAimChecks.run();
         YsmChecks.run();
         YsmGeometryChecks.run();
         HitboxChecks.run();

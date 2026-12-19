@@ -1,9 +1,12 @@
 package io.zershyan.sccore.mixin.sccore.client;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.zershyan.sccore.features.animation.client.AnimationCamera;
-import io.zershyan.sccore.features.animation.client.AnimationClient;
+import io.zershyan.sccore.features.animation.client.HeadLook;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.SmoothDouble;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,9 +27,19 @@ public abstract class MixinMouseHandler {
 
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void sccore$lockTurn(double elapsed, CallbackInfo ci) {
-        if (!CinematicClientHandler.locked() && !AnimationClient.controlsMovement() && !AnimationCamera.active()) return;
+        if (!CinematicClientHandler.locked() && !AnimationCamera.active()) return;
         smoothTurnX.reset();
         smoothTurnY.reset();
         ci.cancel();
+    }
+
+    @WrapOperation(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
+    private void sccore$turn(LocalPlayer player, double dx, double dy, Operation<Void> original) {
+        var look = HeadLook.turn(player, dx, dy);
+        if (look.yawLocked()) smoothTurnX.reset();
+        if (look.pitchLocked()) smoothTurnY.reset();
+        if (!look.yawLocked() || !look.pitchLocked()) {
+            original.call(player, look.yawLocked() ? 0 : dx, look.pitchLocked() ? 0 : dy);
+        }
     }
 }

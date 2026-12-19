@@ -1,0 +1,108 @@
+package io.zershyan.sccore.features.hitbox;
+
+import io.zershyan.sccore.SCCore;
+import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.registry.SCCAttachments;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.function.Supplier;
+
+/** 原版攻击包不含视线，物品包中的转角又会回写玩家。只为需要二次拾取的操作补送一次视线输入。 */
+public record InteractionRay(Vec3 origin, Vec3 direction) {
+    public record Input(boolean item, int key, InteractionRay ray) implements CustomPacketPayload {
+        public static final Type<Input> TYPE = new Type<>(SCCore.id("hitbox/interaction_ray"));
+        private static final StreamCodec<FriendlyByteBuf, Input> CODEC = StreamCodec.ofMember(Input::encode,
+                buf -> new Input(buf.readBoolean(), buf.readVarInt(), new InteractionRay(buf.readVec3(), buf.readVec3())));
+
+        private void encode(FriendlyByteBuf buf) {
+            buf.writeBoolean(item);
+            buf.writeVarInt(key);
+            buf.writeVec3(ray.origin);
+            buf.writeVec3(ray.direction);
+        }
+
+        private void handle(IPayloadContext context) {
+            if (context.player() instanceof ServerPlayer player) remember(player);
+        }
+
+        void remember(ServerPlayer player) {
+            if (!PlayerBody.active(player) || CinematicServer.locked(player)) return;
+            var body = player.getData(SCCAttachments.BODY);
+            body.aim = new Pending(this, player.server.getTickCount());
+        }
+
+        @Override public Type<Input> type() { return TYPE; }
+    }
+
+    record Pending(Input input, int tick) {}
+
+    public static void doRegister(PayloadRegistrar registrar) {
+        registrar.optional().versioned("1").playToServer(Input.TYPE, Input.CODEC, Input::handle);
+    }
+
+    public static @Nullable InteractionRay take(ServerPlayer player, boolean item, int key) {
+        var body = player.getExistingDataOrNull(SCCAttachments.BODY);
+        if (body == null || body.aim == null) return null;
+        var pending = body.aim;
+        body.aim = null;
+        var input = pending.input;
+        if (input.item != item || input.key != key || player.server.getTickCount() - pending.tick > 1
+                || !PlayerBody.active(player) || CinematicServer.locked(player)) return null;
+        var ray = input.ray;
+        var eye = player.getEyePosition();
+        if (!(Math.abs(ray.direction.lengthSqr() - 1) < 1e-5) || !ray.origin.closerThan(eye, PlayerBody.REACH)) return null;
+        // 允许头部插值和客户端姿态差异，但不能把射线起点直接指定到远处目标内部。
+        var bodyBounds = player.getBoundingBox().minmax(PlayerContacts.searchBox(player));
+        if (!bodyBounds.inflate(player.getScale()).contains(ray.origin) || !PlayerContacts.unobstructed(player, eye, ray.origin)) return null;
+        return new InteractionRay(ray.origin, ray.direction.normalize());
+    }
+
+    public Vec3 end(double reach) { return origin.add(direction.scale(reach)); }
+
+    private static final ThreadLocal<ItemUse> USE = new ThreadLocal<>();
+    private record ItemUse(Player player, InteractionRay ray, @Nullable Runnable onPick) {}
+
+    public <T> T useItem(Player player, Supplier<T> action, @Nullable Runnable onPick) {
+        var previous = USE.get();
+        USE.set(new ItemUse(player, this, onPick));
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) USE.remove();
+            else USE.set(previous);
+        }
+    }
+
+    public static @Nullable BlockHitResult itemHit(Player player, ClipContext.Fluid fluid) {
+        var use = USE.get();
+        if (use == null || use.player != player) return null;
+        var ray = use.ray;
+        if (use.onPick != null) {
+            USE.set(new ItemUse(player, ray, null));
+            use.onPick.run();
+        }
+        var end = ray.end(player.blockInteractionRange());
+        var hit = player.level().clip(new ClipContext(ray.origin, end, ClipContext.Block.OUTLINE, fluid, player));
+        if (!(player instanceof ServerPlayer server) || hit.getType() == HitResult.Type.MISS) return hit;
+        // 客户端只提供射线，不能把模型伸到墙后或靠移动眼位延长交互距离。
+        var eye = server.getEyePosition();
+        var point = hit.getLocation();
+        var check = server.level().clip(new ClipContext(eye, point, ClipContext.Block.OUTLINE, fluid, server));
+        if (point.closerThan(eye, server.blockInteractionRange())
+                && (check.getType() == HitResult.Type.MISS || check.getBlockPos().equals(hit.getBlockPos()))) return hit;
+        return BlockHitResult.miss(end, Direction.getNearest(ray.direction.x, ray.direction.y, ray.direction.z), BlockPos.containing(end));
+    }
+}

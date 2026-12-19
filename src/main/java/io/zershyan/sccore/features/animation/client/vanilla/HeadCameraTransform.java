@@ -1,5 +1,8 @@
 package io.zershyan.sccore.features.animation.client.vanilla;
 
+import io.zershyan.sccore.features.animation.JointTransform;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
@@ -7,17 +10,46 @@ import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 
 record HeadCameraTransform(float yaw, float pitch, float roll) {
-    static Vector3f eye(Matrix4fc head, float pitch) {
-        // 抵消绕颈部的俯仰位移；低头时最多前探一个模型像素，避开领口和肩甲。
-        float down = Math.max(0, (float) Math.sin(pitch));
-        var offset = new Vector3f(0, -3.625f / 16, -(4 + down * down) / 16).rotateX(-pitch);
-        return head.transformPosition(offset);
+    static final class Crouch {
+        private @Nullable Vec3 last;
+        private Vec3 correction = Vec3.ZERO;
+        private boolean crouching;
+        private float transition;
+
+        void reset() {
+            last = null;
+            correction = Vec3.ZERO;
+            transition = 0;
+        }
+
+        Vec3 apply(Vec3 eye, boolean down, float ticks) {
+            // YSM 的蹲姿可能晚于按键数帧，短暂跟踪目标后仅衰减残差，不持续平滑转头。
+            if (last != null && down != crouching) transition = 4;
+            crouching = down;
+            float elapsed = Math.clamp(ticks, 0, 1);
+            if (transition > 0 && last != null) {
+                correction = last.subtract(eye);
+                transition -= elapsed;
+            }
+            if (correction.lengthSqr() > 1e-10) {
+                double amount = Math.min(-Math.expm1(-elapsed / 1.5), 0.17 * elapsed / correction.length());
+                correction = correction.scale(1 - amount);
+            } else correction = Vec3.ZERO;
+            last = eye.add(correction);
+            return last;
+        }
     }
 
-    static Quaternionf rotation(Matrix4fc reference, Matrix4fc animated, Quaternionfc camera) {
-        // 同帧两次头部变换的差值只包含动画，不重复施加鼠标输入或其他相机事件。
+    static Vector3f eye(Matrix4fc head) {
+        // 原版头骨支点在颈根。只沿骨骼局部上轴到眼睛，不再沿视线前推。
+        return head.transformPosition(0, -JointTransform.EYE / 16, 0, new Vector3f());
+    }
+
+    static Quaternionf rotation(Matrix4fc reference, Matrix4fc animated, Quaternionfc camera, float bodyTurn) {
         var inverse = new Quaternionf().setFromUnnormalized(reference).conjugate();
-        return new Quaternionf().setFromUnnormalized(animated).mul(inverse).mul(camera).normalize();
+        var delta = new Quaternionf().setFromUnnormalized(animated).mul(inverse);
+        // 躺卧时身体会追随鼠标转向。将动画增量还原到起始朝向，避免把水平输入绕成滚转。
+        return delta.rotateLocalY(bodyTurn).rotateY(-bodyTurn).mul(camera).normalize();
     }
 
     static HeadCameraTransform from(Quaternionfc view, HeadCameraTransform previous) {

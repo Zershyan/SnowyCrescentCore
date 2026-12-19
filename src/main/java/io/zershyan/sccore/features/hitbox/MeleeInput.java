@@ -16,12 +16,14 @@ import java.util.UUID;
 /** 攻击包不带角度，原版可能在同一 tick 稍后才发送转向。每人至多等待一次移动输入。 */
 public final class MeleeInput {
     private record Swing(int entityId, UUID targetUuid, Vec3 eye, int tick, ItemStack weapon) {}
+    private record Attack(Player target, InteractionRay ray) {}
     private @Nullable Swing pending;
-    private @Nullable Swing resolving;
+    private @Nullable Attack resolving;
 
     public static Handler route(ServerPlayer player, Entity entity, Handler handler) {
         var input = player.getData(SCCAttachments.BODY).melee;
         input.pending = null;
+        var ray = InteractionRay.take(player, false, entity.getId());
         if (input.resolving != null || !(entity instanceof Player target) || target == player
                 || player.isSpectator() || !PlayerBody.active(target)) return handler;
         return new Handler() {
@@ -33,7 +35,9 @@ public final class MeleeInput {
 
             @Override
             public void onAttack() {
-                if (PlayerContacts.canAttack(player, target)) {
+                if (ray != null) {
+                    if (PlayerContacts.picks(player, target, ray)) input.resolve(target, ray, handler::onAttack);
+                } else if (PlayerContacts.canAttack(player, target)) {
                     handler.onAttack();
                 } else if (player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) {
                     input.pending = new Swing(target.getId(), target.getUUID(), player.getEyePosition(),
@@ -58,17 +62,21 @@ public final class MeleeInput {
                 || !PlayerBody.active(target) || !level.getWorldBorder().isWithinBounds(target.blockPosition())
                 || !player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) return;
         // 只结算攻击，让攻击事件复核射线；重放交互包会覆盖后到的潜行输入。
-        input.resolving = swing;
+        input.resolve(target, new InteractionRay(swing.eye, player.getLookAngle()), () -> player.attack(target));
+    }
+
+    private void resolve(Player target, InteractionRay ray, Runnable attack) {
+        resolving = new Attack(target, ray);
         try {
-            player.attack(target);
+            attack.run();
         } finally {
-            input.resolving = null;
+            resolving = null;
         }
     }
 
-    static Vec3 attackOrigin(ServerPlayer player, Player target, Vec3 current) {
+    static InteractionRay attackRay(ServerPlayer player, Player target, Vec3 current) {
         var body = player.getExistingDataOrNull(SCCAttachments.BODY);
-        var swing = body == null ? null : body.melee.resolving;
-        return swing != null && target.getUUID().equals(swing.targetUuid) ? swing.eye : current;
+        var attack = body == null ? null : body.melee.resolving;
+        return attack != null && attack.target == target ? attack.ray : new InteractionRay(current, player.getLookAngle());
     }
 }

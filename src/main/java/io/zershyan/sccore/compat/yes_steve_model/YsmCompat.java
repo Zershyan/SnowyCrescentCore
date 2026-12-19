@@ -1,15 +1,14 @@
 package io.zershyan.sccore.compat.yes_steve_model;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.api.animation.pose.JointPose;
 import io.zershyan.sccore.compat.ICompatUtils;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmBody;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmFirstPerson;
 import io.zershyan.sccore.compat.yes_steve_model.event.YsmClientHandler;
+import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -52,20 +51,13 @@ public final class YsmCompat implements ICompatUtils {
         return testLoadedAndCall(() -> YsmBody.sample(player, pose), null);
     }
 
-    @OnlyIn(Dist.CLIENT)
-    public boolean hasBody(LocalPlayer player) {
-        return testLoadedAndCall(() -> YsmBody.hasModel(player), false);
-    }
-
     @Override
     public void addClientListener(IEventBus gameBus, IEventBus modBus) {
         YsmClientHandler.doRegister(gameBus);
     }
 
-    /** 无可用 YSM 模型时返回 null 以使用原版渲染，否则返回是否已绘制第一人称双臂。 */
     @OnlyIn(Dist.CLIENT)
-    public @Nullable Boolean drawFirstPerson(LocalPlayer player, boolean drawHands, float partial,
-                                             PoseStack stack, MultiBufferSource buffers, int light) {
-        return testLoadedAndCall(() -> YsmFirstPerson.drawIfPresent(player, drawHands, partial, stack, buffers, light), null);
+    public @Nullable FirstPersonRenderer.ModelFrame firstPerson(LocalPlayer player, float partial, boolean drawHands, JointPose pose, boolean sourcePass) {
+        return testLoadedAndCall(() -> YsmFirstPerson.prepare(player, partial, drawHands, pose, sourcePass), null);
     }
 }

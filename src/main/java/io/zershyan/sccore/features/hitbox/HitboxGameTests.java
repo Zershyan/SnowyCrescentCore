@@ -30,7 +30,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -331,6 +333,74 @@ public final class HitboxGameTests {
             new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
             test.assertTrue(target.hits == 3 && PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition()) == null,
                     "同包侧移与转向应使用点击时的眼位，不应改从侧移后瞄准");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedInput(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var eye = player.getEyePosition();
+        var down = new Vec3(0, -1, 0);
+        var input = new InteractionRay.Input(true, 7, new InteractionRay(eye, down));
+        input.remember(player);
+        test.assertTrue(InteractionRay.take(player, false, 7) == null, "物品视线不能用于攻击");
+        input.remember(player);
+        test.assertTrue(InteractionRay.take(player, true, 8) == null, "物品预测序号不匹配");
+        for (var invalid : new InteractionRay[]{new InteractionRay(eye, Vec3.ZERO), new InteractionRay(eye, down.scale(2)),
+                new InteractionRay(eye.add(Double.NaN, 0, 0), down), new InteractionRay(eye.add(3, 0, 0), down)}) {
+            new InteractionRay.Input(true, 7, invalid).remember(player);
+            test.assertTrue(InteractionRay.take(player, true, 7) == null, "无效射线被接受");
+        }
+        input.remember(player);
+        var ray = InteractionRay.take(player, true, 7);
+        if (ray == null) {
+            test.fail("物品射线丢失");
+            return;
+        }
+        var hit = ray.useItem(player, () -> Item.getPlayerPOVHitResult(player.level(), player, ClipContext.Fluid.NONE), null);
+        test.assertTrue(hit.getBlockPos().equals(ground) && InteractionRay.itemHit(player, ClipContext.Fluid.NONE) == null,
+                "物品没有从准星重新拾取或使用后泄漏射线");
+        input.remember(player);
+        test.runAfterDelay(2, () -> {
+            test.assertTrue(InteractionRay.take(player, true, 7) == null, "过期输入不可复用");
+            test.succeed();
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedMelee(GameTestHelper test) {
+        var ground = floor(test);
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var eye = player.getEyePosition();
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var ray = new InteractionRay(eye.add(0, 0.2, 0), new Vec3(-2.1, -0.2, 0).normalize());
+            var input = new InteractionRay.Input(false, target.getId(), ray);
+            input.remember(player);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1 && player.getYRot() == -90 && player.getXRot() == 0,
+                    "头部视线应能命中旋转手臂，不能回写角色朝向");
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "点击射线只能消费一次");
+            new InteractionRay.Input(false, target.getId(), new InteractionRay(eye.add(0, 1, 0), new Vec3(-1, 0, 0))).remember(player);
+            attack.handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.hits == 1, "准星未命中时不能再用角色转向补判");
+            test.getLevel().setBlockAndUpdate(ground.offset(1, 2, 0), Blocks.STONE.defaultBlockState());
+            input.remember(player);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "模型眼位不能隔墙命中");
+            test.getLevel().removeBlock(ground.offset(1, 2, 0), false);
+        }
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 3.75)) {
+            var player = listener.player;
+            var near = new InteractionRay(player.getEyePosition().add(-1, 0, 0), new Vec3(-1, 0, 0));
+            new InteractionRay.Input(false, target.getId(), near).remember(player);
+            ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
+            test.assertTrue(target.hits == 0, "前探的眼位不能增加服务器攻击距离");
         }
         test.succeed();
     }
