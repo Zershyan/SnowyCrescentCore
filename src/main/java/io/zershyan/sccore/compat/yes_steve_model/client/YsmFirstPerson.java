@@ -35,7 +35,6 @@ public final class YsmFirstPerson implements FirstPersonRenderer.ModelFrame {
     private @Nullable AnimatedGeoModel prepared;
     private @Nullable GeoRenderData data;
     private @Nullable Vec3 eye;
-    private Vec3 shift = Vec3.ZERO;
     private boolean drawn;
 
     private YsmFirstPerson(PlayerAnimatableCapability owner, boolean drawHands, JointPose pose) {
@@ -74,7 +73,7 @@ public final class YsmFirstPerson implements FirstPersonRenderer.ModelFrame {
             if (rotation != null) stack.mulPose(new Quaternionf().rotateZYX(rotation.z, 0, rotation.x).invert());
         });
         var base = stack.last().pose().translate(0, 0.01f, 0).scale(data.widthScale, data.heightScale, data.widthScale);
-        if (!sourcePass && PlayerBody.active(player)) shift = YsmBody.fit(player, data, player.getPosition(partial), base);
+        if (!sourcePass && PlayerBody.active(player)) YsmBody.capture(player, data, base);
         var state = data.modelState;
         var model = state.getModel();
         var bones = state.getNativeState().getBonePoses();
@@ -85,7 +84,7 @@ public final class YsmFirstPerson implements FirstPersonRenderer.ModelFrame {
             var bone = model.sortedBones().get(index);
             YsmPose.toPivot(base, matrix, bone.pivot());
             matrix.translate(0, -layout.eyeHeight() / 16, 0);
-            if (matrix.isFinite()) eye = shift.add(matrix.m30(), matrix.m31(), matrix.m32());
+            if (matrix.isFinite()) eye = new Vec3(matrix.m30(), matrix.m31(), matrix.m32());
         }
         return true;
     }
@@ -98,7 +97,6 @@ public final class YsmFirstPerson implements FirstPersonRenderer.ModelFrame {
         var previous = current;
         current = this;
         try {
-            stack.translate(shift.x, shift.y, shift.z);
             RegisterEntityRenderersEvent.getPlayerRenderer().render(player, player.getYRot(), partial, stack, buffers, light);
             return drawn && drawHands;
         } finally {

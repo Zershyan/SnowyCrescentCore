@@ -34,12 +34,18 @@ public final class YsmBones {
         };
     }
 
-    public static boolean physical(String name) {
-        var joint = joint(name);
-        return joint != null && joint != ROOT || switch (name) {
-            case "body", "downbody", "torso", "chest", "waist", "hips", "neck", "allhead",
-                 "leftthigh", "rightthigh", "leftupperarm", "rightupperarm", "leftlowerarm", "rightlowerarm" -> true;
-            default -> false;
+    static @Nullable Joint bodyJoint(String name) {
+        return switch (name) {
+            case "body", "torso", "chest" -> CHEST;
+            case "waist", "hips" -> WAIST;
+            case "leftthigh" -> LEFT_LEG;
+            case "rightthigh" -> RIGHT_LEG;
+            case "leftupperarm" -> LEFT_ARM;
+            case "rightupperarm" -> RIGHT_ARM;
+            case "leftlowerarm" -> LEFT_FOREARM;
+            case "rightlowerarm" -> RIGHT_FOREARM;
+            case "allbody" -> null;
+            default -> joint(name);
         };
     }
 }

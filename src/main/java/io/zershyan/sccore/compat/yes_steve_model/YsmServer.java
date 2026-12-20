@@ -81,6 +81,8 @@ final class YsmServer {
         var model = model(player);
         if (model == null || model.geometry.signature() != signature || transforms.length != model.geometry.parts().size()) return;
         POSES.put(player, new Pose(model, transforms, player.tickCount));
+        // 移动查询可能先于同刻的姿态包；下次查询仍由 sample 校验新矩阵。
+        PlayerBody.invalidateShape(player);
     }
 
     static @Nullable PlayerBody.Sample sample(ServerPlayer player, JointPose pose) {

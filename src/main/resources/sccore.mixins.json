@@ -5,12 +5,16 @@
 	"compatibilityLevel": "JAVA_21",
 	"plugin": "io.zershyan.sccore.mixin.SCCoreMixinPlugin",
 	"mixins": [
+		"sccore.common.MixinCollisionGetter",
 		"sccore.common.MixinEntity",
 		"sccore.common.MixinItem",
 		"sccore.common.MixinLivingEntity",
+		"sccore.common.MixinPlayer",
+		"sccore.common.MixinVehicle",
 		"sccore.common.MixinProjectileUtil",
 		"sccore.common.MixinMob",
 		"sccore.common.MixinServerGamePacketListenerImpl",
+		"sccore.common.MixinServerInteractionHandler",
 		"sccore.common.MixinMinecraftServer"
 	],
 	"client": [

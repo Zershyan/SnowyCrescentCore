@@ -14,7 +14,6 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 public final class ClientBody {
@@ -28,22 +27,14 @@ public final class ClientBody {
 
     public static void prepare(AbstractClientPlayer player, PlayerModel<?> model, PoseStack stack, JointPose pose, float partial) {
         if (!PlayerPoseFrames.drawing(player, stack) || !PlayerBody.active(player)) return;
-        var position = player.getPosition(partial);
-        var cached = cachedOffset(player, VanillaBody.model(slim(player)), position);
-        translate(stack, cached != null ? cached : fit(player, model, local(stack, position), pose, position));
+        capture(player, model, local(stack, player.getPosition(partial)), pose);
     }
 
-    public static @Nullable Vec3 cachedOffset(AbstractClientPlayer player, Object model, Vec3 position) {
-        var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        boolean distant = !player.isLocalPlayer() && camera.distanceToSqr(position) > 32 * 32;
-        return PlayerBody.cachedOffset(player, model, distant);
-    }
-
-    public static Vec3 fit(AbstractClientPlayer player, PlayerModel<?> model, Matrix4f root, JointPose pose, Vec3 position) {
+    public static void capture(AbstractClientPlayer player, PlayerModel<?> model, Matrix4f root, JointPose pose) {
         var rig = VanillaBody.model(slim(player));
         var shape = rig.create(root, pose, part(model.head), part(model.body), part(model.leftArm), part(model.rightArm),
                 part(model.leftLeg), part(model.rightLeg));
-        return PlayerBody.render(player, new PlayerBody.Sample(rig, shape), position);
+        PlayerBody.render(player, new PlayerBody.Sample(rig, shape));
     }
 
     private static boolean slim(AbstractClientPlayer player) { return player.getSkin().model() == PlayerSkin.Model.SLIM; }
@@ -56,9 +47,5 @@ public final class ClientBody {
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         var delta = camera.subtract(position);
         return new Matrix4f(stack.last().pose()).translateLocal((float) delta.x, (float) delta.y, (float) delta.z);
-    }
-
-    public static void translate(PoseStack stack, Vec3 shift) {
-        if (shift.lengthSqr() != 0) stack.last().pose().translateLocal((float) shift.x, (float) shift.y, (float) shift.z);
     }
 }

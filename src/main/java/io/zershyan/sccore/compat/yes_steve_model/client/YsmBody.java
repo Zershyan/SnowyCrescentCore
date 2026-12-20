@@ -17,7 +17,6 @@ import io.zershyan.sccore.features.hitbox.client.ClientBody;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -68,24 +67,22 @@ public final class YsmBody {
         if (ctx.irisShadow() || ctx.inventory() || ctx.paperDoll() || ctx.offScreen()) return;
         if (!ctx.level() || ctx.firstPersonMod()) return;
         var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
-        ClientBody.translate(stack, fit(player, data, position, ClientBody.local(stack, position)));
+        capture(player, data, ClientBody.local(stack, position));
     }
 
-    static Vec3 fit(AbstractClientPlayer player, GeoRenderData data, Vec3 position, Matrix4f base) {
+    static void capture(AbstractClientPlayer player, GeoRenderData data, Matrix4f base) {
         var state = data.modelState;
-        if (!state.isValid()) return Vec3.ZERO;
+        if (!state.isValid()) return;
         var model = state.getModel();
         var layout = MODELS.get(model);
-        if (layout == null) return Vec3.ZERO;
+        if (layout == null) return;
         var bones = state.getNativeState().getBonePoses();
-        if (bones.getBoneCount() != model.sortedBones().size()) return Vec3.ZERO;
-        var cached = ClientBody.cachedOffset(player, layout.geometry, position);
-        if (cached != null) return cached;
+        if (bones.getBoneCount() != model.sortedBones().size()) return;
         var matrices = new Matrix4f[layout.indices.length];
         for (int i = 0; i < matrices.length; i++) {
             var transform = bones.getPose(layout.indices[i], new Matrix4f());
             base.mulAffine(transform, transform);
-            if (!transform.isFinite() || Math.abs(transform.determinant3x3()) < 1e-6f) return Vec3.ZERO;
+            if (!transform.isFinite() || Math.abs(transform.determinant3x3()) < 1e-6f) return;
             matrices[i] = transform;
         }
         var geometry = layout.geometry;
@@ -93,13 +90,12 @@ public final class YsmBody {
         try {
             sample = new PlayerBody.Sample(geometry, geometry.shape(matrices));
         } catch (IllegalArgumentException invalidPose) {
-            return Vec3.ZERO;
+            return;
         }
-        var offset = PlayerBody.render(player, sample, position);
+        PlayerBody.render(player, sample);
         if (player instanceof LocalPlayer local && player.tickCount != sent && local.connection.hasChannel(YsmFrame.TYPE)) {
             sent = player.tickCount;
             PacketDistributor.sendToServer(new YsmFrame(geometry.signature(), matrices));
         }
-        return offset;
     }
 }

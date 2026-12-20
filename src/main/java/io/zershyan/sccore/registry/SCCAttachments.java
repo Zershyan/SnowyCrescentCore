@@ -37,8 +37,6 @@ public final class SCCAttachments {
 
     public static void replace(Player player, AnimationLayers layers) {
         var type = writable(player);
-        // 首帧也可能直接把关节移过整堵墙，写入轨道前保留扫掠起点。
-        if (!layers.entries().isEmpty() && !player.hasData(type) && PlayerBody.active(player)) PlayerBody.shape(player);
         if (layers.entries().isEmpty()) player.removeData(type);
         else player.setData(type, layers);
         if (player instanceof ServerPlayer server) AnimationMovementHandler.changed(server, layers);

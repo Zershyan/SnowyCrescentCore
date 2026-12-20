@@ -24,7 +24,7 @@ import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
-/** 眼位、碰撞修正和身体绘制共用本帧姿态。 */
+/** 眼位、交互框和身体绘制共用本帧姿态。 */
 public final class FirstPersonRenderer extends PlayerRenderer {
     public interface ModelFrame {
         @Nullable Vec3 eye();
@@ -71,7 +71,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         custom = SCCCompatFactory.YSM.firstPerson(player, partial, drawHands, displayed, sourcePass);
         float bodyYaw = prepareModel(player, partial);
         if (!sourcePass && custom == null) {
-            ClientBody.translate(body, ClientBody.fit(player, model, new Matrix4f(body.last().pose()), displayed, origin));
+            ClientBody.capture(player, model, new Matrix4f(body.last().pose()), displayed);
         }
         body.pushPose();
         try {

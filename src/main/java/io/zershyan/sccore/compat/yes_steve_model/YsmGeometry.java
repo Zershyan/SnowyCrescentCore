@@ -22,6 +22,7 @@ import org.joml.Vector3f;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +32,9 @@ import static io.zershyan.sccore.compat.yes_steve_model.YsmBones.*;
 
 public final class YsmGeometry {
     public static final int MAX_BONES = 24;
-    public record Bone(String name, List<OrientedBox> boxes) {}
+    public record Bone(String name, Joint joint, OrientedBox box) {}
     private record Node(String name, @Nullable Joint joint, Vec3 pivot, Vec3 rotation, String parent) {}
+    private record Source(Node node, int index, List<CubeLegacyProto> cubes) {}
     private final List<Bone> parts;
     private final Map<String, Node> nodes;
     private final Matrix4f[] rest;
@@ -44,7 +46,7 @@ public final class YsmGeometry {
         int hash = 1;
         for (var part : parts) {
             hash = 31 * hash + part.name.hashCode();
-            for (var box : part.boxes) hash = 31 * hash + box.bounds().hashCode();
+            hash = 31 * hash + part.box.bounds().hashCode();
         }
         signature = hash;
         rest = resolve(new Matrix4f(), PlayerBody.REST);
@@ -63,11 +65,9 @@ public final class YsmGeometry {
     public static YsmGeometry read(GeoModelProto model) throws IOException {
         if (model.bones().size() > 4096) throw new IOException("骨骼过多");
         var cubes = CubesProto.parseFrom(bytes(model.cubes())).cubesLegacy();
-        var mesh = meshBounds(model);
         var nodes = new HashMap<String, Node>();
-        var parts = new ArrayList<Bone>();
-        int offset = 0, count = 0;
-        boolean head = false, torso = false;
+        var sources = new EnumMap<Joint, Source>(Joint.class);
+        int offset = 0;
         boolean hasAll = model.bones().stream().anyMatch(b -> normalized(b.name()).equals("allbody"));
         for (int i = 0; i < model.bones().size(); i++) {
             BoneProto bone = model.bones().get(i);
@@ -77,25 +77,35 @@ public final class YsmGeometry {
             if (nodes.put(node.name, node) != null) throw new IOException("骨骼重名");
             int size = bone.cubeCount().orElse(0);
             if (size < 0 || size > cubes.size() - offset) throw new IOException("骨骼几何越界");
-            int start = offset;
+            var key = bodyJoint(name);
+            if (key != null) {
+                var previous = sources.get(key);
+                if (previous == null || previous.node.joint == null && joint != null) {
+                    sources.put(key, new Source(node, i, cubes.subList(offset, offset + size)));
+                }
+            }
             offset += size;
-            if (!physical(name)) continue;
-            var boxes = new ArrayList<OrientedBox>();
-            for (int k = start; k < offset; k++) {
-                var box = cube(cubes.get(k));
-                if (box != null) boxes.add(box);
+        }
+        var pivots = new EnumMap<Joint, Vec3>(Joint.class);
+        sources.forEach((key, source) -> pivots.put(key, source.node.pivot));
+        var anatomy = YsmAnatomy.fit(pivots);
+        var mesh = anatomy.isEmpty() ? meshBounds(model) : null;
+        var parts = new ArrayList<Bone>();
+        boolean head = false, torso = false;
+        for (var entry : sources.entrySet()) {
+            var joint = entry.getKey();
+            var source = entry.getValue();
+            var box = anatomy.get(joint);
+            if (mesh != null) {
+                box = core(source.cubes, mesh[source.index], source.node.pivot);
+            } else if (joint == Joint.HEAD && box != null) {
+                var skull = core(source.cubes, null, source.node.pivot);
+                if (skull != null && isSkull(skull.bounds(), box.bounds())) box = skull;
             }
-            var bounds = mesh[i];
-            if (bounds != null && Math.min(bounds.getXsize(), Math.min(bounds.getYsize(), bounds.getZsize())) > 1e-5) {
-                var c = bounds.getCenter();
-                boxes.add(OrientedBox.cube(c.x, c.y, c.z, bounds.getXsize() / 2, bounds.getYsize() / 2, bounds.getZsize() / 2));
-            }
-            if (boxes.isEmpty()) continue;
-            count += boxes.size();
-            if (parts.size() == MAX_BONES || count > BodyShape.MAX_BOXES) throw new IOException("主体几何过多");
-            head |= name.equals("head");
-            torso |= joint == Joint.CHEST || joint == Joint.WAIST || name.equals("body") || name.equals("torso") || name.equals("chest");
-            parts.add(new Bone(node.name, List.copyOf(boxes)));
+            if (box == null) continue;
+            head |= joint == Joint.HEAD;
+            torso |= joint == Joint.CHEST || joint == Joint.WAIST;
+            parts.add(new Bone(source.node.name, joint, box));
         }
         if (!head || !torso) throw new IOException("没有可识别的头部和躯干");
         for (var bone : parts) {
@@ -106,6 +116,34 @@ public final class YsmGeometry {
             }
         }
         return new YsmGeometry(parts, nodes);
+    }
+
+    private static boolean isSkull(AABB actual, AABB estimated) {
+        double size = estimated.getXsize();
+        double min = Math.min(actual.getXsize(), Math.min(actual.getYsize(), actual.getZsize()));
+        double max = Math.max(actual.getXsize(), Math.max(actual.getYsize(), actual.getZsize()));
+        return min > size * 0.65 && max < size * 1.6 && max < min * 1.4
+                && estimated.getCenter().distanceTo(actual.getCenter()) < size * 0.4;
+    }
+
+    // 简化骨架仅保留靠近关节的单个核心，重叠的外层不再产生额外碰撞框。
+    private static @Nullable OrientedBox core(List<CubeLegacyProto> cubes, @Nullable AABB mesh, Vec3 pivot) {
+        OrientedBox best = null;
+        for (var cube : cubes) {
+            var candidate = cube(cube);
+            if (candidate == null) continue;
+            if (best == null || closerToCore(candidate, best, pivot)) best = candidate;
+        }
+        if (best != null || mesh == null || Math.min(mesh.getXsize(), Math.min(mesh.getYsize(), mesh.getZsize())) <= 1e-5) return best;
+        var c = mesh.getCenter();
+        return OrientedBox.cube(c.x, c.y, c.z, mesh.getXsize() / 2, mesh.getYsize() / 2, mesh.getZsize() / 2);
+    }
+
+    private static boolean closerToCore(OrientedBox candidate, OrientedBox current, Vec3 pivot) {
+        if (current.contains(candidate.center()) && candidate.contains(current.center())) {
+            return candidate.bounds().getSize() < current.bounds().getSize();
+        }
+        return candidate.center().distanceToSqr(pivot) < current.center().distanceToSqr(pivot);
     }
 
     private static Vec3 point(FloatList values, int index) {
@@ -157,10 +195,8 @@ public final class YsmGeometry {
     }
 
     public BodyShape shape(Matrix4f[] transforms) {
-        var boxes = new ArrayList<OrientedBox>();
-        for (int i = 0; i < parts.size(); i++) {
-            for (var box : parts.get(i).boxes) boxes.add(box.transform(transforms[i]));
-        }
+        var boxes = new ArrayList<OrientedBox>(parts.size());
+        for (int i = 0; i < parts.size(); i++) boxes.add(parts.get(i).box.transform(transforms[i]));
         return new BodyShape(boxes);
     }
 
@@ -180,12 +216,12 @@ public final class YsmGeometry {
             relative.getScale(vector);
             if (Math.min(vector.x, Math.min(vector.y, vector.z)) < 0.85f || Math.max(vector.x, Math.max(vector.y, vector.z)) > 1.25f
                     || volume < 0.97f * vector.x * vector.y * vector.z) return false;
-            var node = nodes.get(parts.get(i).name);
-            var pivot = node.pivot;
+            var part = parts.get(i);
+            var pivot = nodes.get(part.name).pivot;
             vector.set(pivot.x, pivot.y, pivot.z);
             expected[i].transformPosition(vector, reference);
             matrix.transformPosition(vector);
-            float radius = node.joint == Joint.HEAD || node.joint == Joint.CHEST || node.joint == Joint.WAIST ? 0.45f : 1.4f;
+            float radius = part.joint == Joint.HEAD || part.joint == Joint.CHEST || part.joint == Joint.WAIST ? 0.45f : 1.4f;
             if (!(reference.distanceSquared(vector) <= radius * radius * scale * scale)) return false;
         }
         return true;

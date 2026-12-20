@@ -33,6 +33,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -55,35 +57,37 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     public abstract void ackBlockChangesUpTo(int sequence);
 
     @Unique
-    private boolean sccore$syncingBodyPosition;
-
-    @Unique
     private boolean sccore$itemRayExpected;
 
     @Unique
-    private boolean sccore$needsBodyCorrection(double x, double y, double z) {
-        // 与 Entity.move 丢弃微小位移的阈值一致。
-        return player.distanceToSqr(x, y, z) > 1e-7 && PlayerBody.active(player);
+    private boolean sccore$syncingEntityContact;
+
+    @WrapOperation(method = "isPlayerCollidingWithAnythingNew", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/LevelReader;getCollisions(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/lang/Iterable;"))
+    private Iterable<VoxelShape> sccore$blockCollisions(LevelReader level, Entity entity, AABB bounds, Operation<Iterable<VoxelShape>> original) {
+        return PlayerBody.active(player) ? level.getBlockCollisions(entity, bounds) : original.call(level, entity, bounds);
     }
 
     @ModifyReturnValue(method = "isPlayerCollidingWithAnythingNew", at = @At("RETURN"))
-    private boolean sccore$validateBodyPosition(boolean vanilla, LevelReader level, AABB before, double x, double y, double z) {
-        return vanilla || sccore$needsBodyCorrection(x, y, z) && !PlayerBody.canOccupy(player, player.getBoundingBox());
+    private boolean sccore$entityCollisions(boolean blocked, LevelReader level, AABB before, double x, double y, double z) {
+        return blocked || PlayerBody.active(player) && !PlayerContacts.overlaps(player, new Vec3(x, y, z), before).isEmpty();
     }
 
     @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 1,
             target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"))
-    private void sccore$applyAcceptedMove(ServerPlayer target, double x, double y, double z, float yaw, float pitch, Operation<Void> original) {
-        if (!sccore$needsBodyCorrection(x, y, z)) {
-            original.call(target, x, y, z, yaw, pitch);
+    private void sccore$applyAcceptedMove(ServerPlayer actor, double x, double y, double z, float yaw, float pitch,
+                                          Operation<Void> original, @Local AABB before) {
+        if (actor.distanceToSqr(x, y, z) <= 1e-7 || !PlayerBody.active(actor)
+                || !PlayerContacts.stoppedByEntity(actor, before, new Vec3(x, y, z))) {
+            original.call(actor, x, y, z, yaw, pitch);
             return;
         }
-        // 仅在原版接受移动后同步实际落点，后续落地、移动统计和 lastGood 均使用该位置。
-        sccore$syncingBodyPosition = true;
+        // 仅同步已经通过原版复核的实体接触点，后续移动统计与 lastGood 使用同一落点。
+        sccore$syncingEntityContact = true;
         try {
-            target.connection.teleport(target.getX(), target.getY(), target.getZ(), yaw, pitch);
+            actor.connection.teleport(actor.getX(), actor.getY(), actor.getZ(), yaw, pitch);
         } finally {
-            sccore$syncingBodyPosition = false;
+            sccore$syncingEntityContact = false;
         }
     }
 
@@ -171,7 +175,7 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
-        if (sccore$syncingBodyPosition) return;
+        if (sccore$syncingEntityContact) return;
         player.removeData(SCCAttachments.BODY);
         AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);

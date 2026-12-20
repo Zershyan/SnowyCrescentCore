@@ -11,7 +11,7 @@ public final class BodyDebug {
         var body = PlayerBody.shape(player);
         var corners = new Vec3[8];
         for (var box : body.boxes()) {
-            for (int i = 0; i < 8; i++) corners[i] = box.corner(i).add(body.offset());
+            for (int i = 0; i < 8; i++) corners[i] = box.corner(i);
             for (int axis = 0; axis < 3; axis++) {
                 int mask = 1 << axis;
                 var normal = box.edge(axis).normalize();

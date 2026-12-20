@@ -3,7 +3,6 @@ package io.zershyan.sccore.handler.common;
 import io.zershyan.sccore.features.animation.AnimationLibrary;
 import io.zershyan.sccore.features.animation.AnimationTimeline;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
-import io.zershyan.sccore.features.hitbox.PlayerBody;
 import io.zershyan.sccore.api.animation.Playback;
 import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
@@ -194,7 +193,7 @@ public final class AnimationMovementHandler {
     private static void checkFall(ServerPlayer player, Vec3 moved) {
         var box = player.getBoundingBox();
         var feet = new AABB(box.minX, box.minY - 1e-6, box.minZ, box.maxX, box.minY, box.maxZ);
-        boolean grounded = moved.y <= 0 && (player.level().findSupportingBlock(player, feet).isPresent() || PlayerBody.supported(player));
+        boolean grounded = moved.y <= 0 && player.level().findSupportingBlock(player, feet).isPresent();
         player.setOnGroundWithMovement(grounded, moved);
         // 原版着地分支只结算已有坠距。先累计轨道最后一段的实际下降，再触发一次落地。
         if (grounded && moved.y < 0) player.doCheckFallDamage(0, moved.y, 0, false);

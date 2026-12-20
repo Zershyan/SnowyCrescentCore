@@ -9,6 +9,7 @@ import com.elfmcys.ysm.util.ProtoUtil;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.features.animation.AnimationPose;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.io.IOException;
@@ -19,6 +20,31 @@ import static io.zershyan.sccore.features.animation.AnimationChecks.check;
 import static io.zershyan.sccore.features.animation.AnimationChecks.near;
 
 public final class YsmGeometryChecks {
+    private static void clothing(CubeLegacyProto decoration) throws IOException {
+        var bare = skeleton(decoration, 0);
+        var dressed = skeleton(decoration, 3);
+        check(bare.signature() == dressed.signature() && dressed.parts().size() == 7, "共骨骼衣物改变了身体形状");
+        var body = dressed.shape(dressed.sample(new Matrix4f(), new AnimationPose()));
+        check(body.bounds().getZsize() < 0.5 && body.bounds().getXsize() < 0.7, "衣袖或裙摆扩大了身体");
+        check(body.boxes().stream().anyMatch(box -> box.contains(new Vec3(0, 1.6, 0))), "空骨骼缺少胸部");
+    }
+
+    private static YsmGeometry skeleton(CubeLegacyProto decoration, int layers) throws IOException {
+        var model = GeoModelProto.newBuilder().setProperties(GeoPropertiesProto.newBuilder()
+                .setTextureWidth(64).setTextureHeight(64).build());
+        var cubes = CubesProto.newBuilder();
+        record Anchor(String name, float x, float y) {}
+        for (var anchor : List.of(new Anchor("UpBody", 0, 19), new Anchor("UpperBody", 0, 24), new Anchor("Head", 0, 32),
+                new Anchor("LeftArm", -3, 29), new Anchor("RightArm", 3, 29), new Anchor("LeftLeg", -2, 19),
+                new Anchor("RightLeg", 2, 19), new Anchor("jk", 0, 0), new Anchor("cloth", 0, 19), new Anchor("Body", 0, 10))) {
+            int count = anchor.name.equals("Head") ? 0 : layers;
+            model.addBones(BoneProto.newBuilder().setName(anchor.name).addPivot(anchor.x, anchor.y, 0)
+                    .addRotate(0, 0, 0).setCubeCount(count).build());
+            for (int i = 0; i < count; i++) cubes.addCubesLegacy(decoration);
+        }
+        return YsmGeometry.read(model.setCubes(ByteBuffer.wrap(ProtoUtil.serializeToArray(cubes.build()))).build());
+    }
+
     public static void run() throws IOException {
         var body = GeoModelProto.newBuilder().setProperties(GeoPropertiesProto.newBuilder()
                 .setTextureWidth(64).setTextureHeight(64).build());
@@ -32,6 +58,7 @@ public final class YsmGeometryChecks {
             body.addBones(bone.build());
             cubes.addCubesLegacy(cube);
         }
+        clothing(cube);
         var model = YsmGeometry.read(body.setCubes(ByteBuffer.wrap(ProtoUtil.serializeToArray(cubes.build()))).build());
         check(model.parts().size() == 6, "头发、耳朵、帽子或尾巴被计入人体");
         var frames = model.sample(new Matrix4f().translate(1, 2, 3).rotateY(0.7f), new AnimationPose());
