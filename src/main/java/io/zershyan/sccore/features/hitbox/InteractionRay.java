@@ -3,6 +3,7 @@ package io.zershyan.sccore.features.hitbox;
 import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
 import io.zershyan.sccore.registry.SCCAttachments;
+import io.zershyan.sccore.util.mixin.sccore.common.IMixinServerGamePacketListenerImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
@@ -39,9 +40,11 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
         }
 
         void remember(ServerPlayer player) {
-            if (!PlayerBody.active(player) || CinematicServer.locked(player)) return;
+            // 传送会丢弃身体快照；拒收时也必须让连接记住下一包不能改用原版视线。
+            if (item) ((IMixinServerGamePacketListenerImpl) player.connection).sccore$expectItemRay();
             var body = player.getData(SCCAttachments.BODY);
-            body.aim = new Pending(this, player.server.getTickCount());
+            body.aim = PlayerBody.active(player) && !CinematicServer.locked(player)
+                    ? new Pending(this, player.server.getTickCount()) : null;
         }
 
         @Override public Type<Input> type() { return TYPE; }
@@ -73,27 +76,39 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
     public Vec3 end(double reach) { return origin.add(direction.scale(reach)); }
 
     private static final ThreadLocal<ItemUse> USE = new ThreadLocal<>();
-    private record ItemUse(Player player, InteractionRay ray, @Nullable Runnable onPick) {}
 
-    public <T> T useItem(Player player, Supplier<T> action, @Nullable Runnable onPick) {
+    private static final class ItemUse {
+        final Player player;
+        final InteractionRay ray;
+        boolean picked;
+
+        ItemUse(Player player, InteractionRay ray) {
+            this.player = player;
+            this.ray = ray;
+        }
+    }
+
+    public <T> T useItem(Player player, Supplier<T> action, @Nullable Runnable afterPick) {
         var previous = USE.get();
-        USE.set(new ItemUse(player, this, onPick));
+        var use = new ItemUse(player, this);
+        USE.set(use);
+        T result;
         try {
-            return action.get();
+            result = action.get();
         } finally {
             if (previous == null) USE.remove();
             else USE.set(previous);
         }
+        // 预测成功返回后、原版包发送前才补送，避免中断或嵌套预测串包。
+        if (use.picked && afterPick != null) afterPick.run();
+        return result;
     }
 
     public static @Nullable BlockHitResult itemHit(Player player, ClipContext.Fluid fluid) {
         var use = USE.get();
         if (use == null || use.player != player) return null;
         var ray = use.ray;
-        if (use.onPick != null) {
-            USE.set(new ItemUse(player, ray, null));
-            use.onPick.run();
-        }
+        use.picked = true;
         double reach = player.blockInteractionRange();
         var end = ray.end(reach);
         var hit = player.level().clip(new ClipContext(ray.origin, end, ClipContext.Block.OUTLINE, fluid, player));

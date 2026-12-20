@@ -16,11 +16,13 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,6 +31,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.vehicle.Minecart;
@@ -60,6 +63,8 @@ public final class HitboxGameTests {
     private static final ResourceLocation OUTSIDE = SCCore.id("gametest/outside_body");
     private static final ResourceLocation DASH = SCCore.id("gametest/arm_dash");
     private static final ResourceLocation LOOK = SCCore.id("gametest/limited_head");
+    private static final ResourceLocation RIGHT = SCCore.id("gametest/right_half_turn");
+    private static final ResourceLocation LEFT = SCCore.id("gametest/left_half_turn");
 
     public static void registerPoses(RegisterAnimationMovementsEvent event) {
         event.registerPose(ARM, AnimationClip.builder(10).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0).build());
@@ -67,6 +72,8 @@ public final class HitboxGameTests {
         event.registerPose(OUTSIDE, AnimationClip.builder(10).key(ROOT, Z, 0, -96).build());
         event.registerPose(LOOK, AnimationClip.builder(10).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 15)
                 .key(HEAD, YAW, 0, -10).key(HEAD, YAW_MAX, 0, 30).build());
+        event.registerPose(RIGHT, AnimationClip.builder(10).key(HEAD, YAW, 0, 10).key(HEAD, YAW_MAX, 0, 180).build());
+        event.registerPose(LEFT, AnimationClip.builder(10).key(HEAD, YAW, 0, 10).key(HEAD, YAW_MIN, 0, -180).build());
         event.register(DASH, AnimationClip.builder(2).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0)
                 .movement(AnimationClip.MovementChannel.Z, 0, 0).movement(AnimationClip.MovementChannel.Z, 1, 4).build());
     }
@@ -171,6 +178,7 @@ public final class HitboxGameTests {
     // FakePlayer 默认吞掉移动和传送确认包；只替换出站网络，入站走完整原版处理。
     private static final class MovementListener extends ServerGamePacketListenerImpl implements AutoCloseable {
         private @Nullable ClientboundPlayerPositionPacket correction;
+        private @Nullable ClientboundContainerSetSlotPacket handCorrection;
 
         MovementListener(ServerPlayer player) {
             super(player.server, new Connection(PacketFlow.SERVERBOUND), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
@@ -180,6 +188,8 @@ public final class HitboxGameTests {
         @Override
         public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
             if (packet instanceof ClientboundPlayerPositionPacket position) correction = position;
+            if (packet instanceof ClientboundContainerSetSlotPacket slot
+                    && slot.getContainerId() == ClientboundContainerSetSlotPacket.PLAYER_INVENTORY) handCorrection = slot;
         }
 
         void moveTo(Vec3 target) {
@@ -286,15 +296,34 @@ public final class HitboxGameTests {
         player.yBodyRot = 179;
         player.yHeadRot = -179;
         SCCoreApi.animations(player).play(LOOK, LOOK, 10);
-        var actual = PlayerBody.shape(player);
-        var fixed = new AnimationPose();
-        fixed.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 20).key(HEAD, YAW, 0, -8).build(), 0, 1);
-        var expected = VanillaBody.model(false).sample(player, fixed);
-        var head = expected.boxes().stream().max(Comparator.comparingDouble(box -> box.center().y)).orElseThrow();
-        test.assertTrue(actual.boxes().stream().anyMatch(box -> box.turn(head) > 0.99999 && box.center().distanceTo(head.center()) < 1e-5),
-                "头部碰撞箱未限制俯仰或未按跨 ±180° 的相对偏航旋转");
+        assertHead(test, player, 20, -8);
         test.assertTrue(player.getXRot() == 60 && player.yHeadRot == -179, "采样碰撞箱不应改写玩家角度");
         test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void halfTurnHead(GameTestHelper test) {
+        var ground = floor(test);
+        for (int sign : new int[]{1, -1}) {
+            var player = actor(test);
+            place(player, ground);
+            var layer = sign > 0 ? RIGHT : LEFT;
+            for (int angle : new int[]{-180 * sign, 177 * sign}) {
+                player.yHeadRot = angle;
+                SCCoreApi.animations(player).play(layer, layer, 10);
+                assertHead(test, player, 0, 10 + sign * Math.abs(angle));
+            }
+        }
+        test.succeed();
+    }
+
+    private static void assertHead(GameTestHelper test, ServerPlayer player, float pitch, float yaw) {
+        var fixed = new AnimationPose();
+        fixed.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, pitch).key(HEAD, YAW, 0, yaw).build(), 0, 1);
+        var expected = VanillaBody.model(false).sample(player, fixed).boxes().stream()
+                .max(Comparator.comparingDouble(box -> box.center().y)).orElseThrow();
+        test.assertTrue(PlayerBody.shape(player).boxes().stream().anyMatch(box -> box.turn(expected) > 0.99999
+                && box.center().distanceTo(expected.center()) < 1e-5), "头部碰撞姿态不符，期望俯仰和偏航：" + pitch + " / " + yaw);
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
@@ -397,6 +426,52 @@ public final class HitboxGameTests {
             test.assertTrue(InteractionRay.take(player, true, 7) == null, "过期输入不可复用");
             test.succeed();
         });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucket(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var level = test.getLevel();
+        var vanilla = ground.south().above(2);
+        var projected = ground.east().above();
+        var eye = player.getEyePosition();
+        var target = Vec3.atBottomCenterOf(projected);
+        var outside = eye.add(2.5, 0, 0);
+        var rejected = new InteractionRay(outside, target.subtract(outside).normalize());
+        var valid = new InteractionRay(eye, target.subtract(eye).normalize());
+        try (var listener = new MovementListener(player)) {
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            var predicted = rejected.useItem(player, () -> Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE),
+                    () -> new InteractionRay.Input(true, 1, rejected).remember(player));
+            test.assertTrue(predicted.getType() == HitResult.Type.BLOCK && predicted.getDirection() == Direction.UP
+                    && predicted.getBlockPos().equals(projected.below()), "偏移眼位应预测在身侧放水");
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty()
+                    && player.getMainHandItem().is(Items.WATER_BUCKET), "拒收补充射线后不能改在原版目标放水或消耗物品");
+            player.noPhysics = true;
+            new InteractionRay.Input(true, 2, valid).remember(player);
+            player.noPhysics = false;
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 2, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty(),
+                    "收包时不可用的射线不能在恢复后按原版结算");
+            player.setItemInHand(InteractionHand.OFF_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            new InteractionRay.Input(true, 3, valid).remember(player);
+            player.removeData(SCCAttachments.BODY);
+            new ServerboundUseItemPacket(InteractionHand.OFF_HAND, 3, 0, 0).handle(listener);
+            var correction = listener.handCorrection;
+            test.assertTrue(correction != null && correction.getSlot() == Inventory.SLOT_OFFHAND && correction.getItem().is(Items.WATER_BUCKET)
+                    && level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty(), "快照失效后应拒收并校正副手物品");
+            new InteractionRay.Input(true, 4, valid).remember(player);
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 4, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(projected).isSource() && level.getFluidState(vanilla).isEmpty(),
+                    "合法补充射线应只在身侧放水");
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 5, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isSource(), "没有补充射线的下一次使用仍走原版");
+        }
+        test.succeed();
     }
 
     private static BlockHitResult useRay(ServerPlayer player, Vec3 origin, Vec3 direction, ClipContext.Fluid fluid) {

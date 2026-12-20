@@ -99,6 +99,13 @@ public final class AnimationChecks {
         }
     }
 
+    public static AnimationPose halfTurnPose(int sign) {
+        var pose = new AnimationPose();
+        pose.blend(AnimationClip.builder(1).key(HEAD, YAW, 0, 10)
+                .key(HEAD, sign > 0 ? YAW_MAX : YAW_MIN, 0, sign * 180).build(), 0, 1);
+        return pose;
+    }
+
     private static void checkHead(AnimationPose pose, int up, int down, int left, int right) {
         near(pose.resolve(HEAD, PITCH, -1), Math.toRadians(up));
         near(pose.resolve(HEAD, PITCH, 1), Math.toRadians(down));

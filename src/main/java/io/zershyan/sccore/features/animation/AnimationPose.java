@@ -49,9 +49,9 @@ public final class AnimationPose implements JointPose {
     // 两套模型的头骨初姿不同，限位使用同一帧的玩家俯仰和相对身体的偏航。
     public void look(Player player, float partial) {
         if (!has(HEAD)) return;
-        lookPitch = player.getViewXRot(partial) * Mth.DEG_TO_RAD;
+        lookPitch = player.getViewXRot(partial);
         float body = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
-        lookYaw = Mth.wrapDegrees(player.getViewYRot(partial) - body) * Mth.DEG_TO_RAD;
+        lookYaw = player.getViewYRot(partial) - body;
     }
 
     @Override
@@ -65,9 +65,21 @@ public final class AnimationPose implements JointPose {
         return value;
     }
 
-    private float limited(float look, float base, float weight, Channel min, Channel max) {
-        float input = Float.isNaN(look) ? base : look;
-        return Math.clamp(input * weight, values[HEAD_INDEX + min.ordinal()], values[HEAD_INDEX + max.ordinal()]);
+    public static float relativeYaw(float degrees, float min, float max) {
+        float wrapped = Mth.wrapDegrees(degrees);
+        // 半圈的两个符号指向同一方向，按限位较宽的一侧解释，容纳浮点转向误差。
+        if (Math.abs(wrapped) < 180 - 1e-4f) return wrapped;
+        if (-min == max) return Math.copySign(180f, degrees);
+        return max > -min ? 180 : -180;
+    }
+
+    private float limited(float degrees, float base, float weight, Channel min, Channel max) {
+        float lower = values[HEAD_INDEX + min.ordinal()];
+        float upper = values[HEAD_INDEX + max.ordinal()];
+        if (lower == upper) return lower;
+        float input = Float.isNaN(degrees) ? base * Mth.RAD_TO_DEG : degrees;
+        if (min == YAW_MIN) input = relativeYaw(input, lower * Mth.RAD_TO_DEG, upper * Mth.RAD_TO_DEG);
+        return Math.clamp(input * Mth.DEG_TO_RAD * weight, lower, upper);
     }
 
     // 分开平滑动画值和覆盖权重，玩家每帧输入的基础姿态不参与插值。

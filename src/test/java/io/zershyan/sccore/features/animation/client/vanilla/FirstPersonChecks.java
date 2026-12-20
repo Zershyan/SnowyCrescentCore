@@ -52,6 +52,15 @@ final class FirstPersonChecks {
         }
         var mouse = new Quaternionf().rotationYXZ(Mth.PI - 0.4f, -0.2f, -0.1f);
         near(Math.abs(HeadCameraTransform.rotation(base, base, mouse, 0).dot(mouse)), 1);
+        for (int sign : new int[]{1, -1}) {
+            var half = halfTurnPose(sign);
+            model.head.yRot = -sign * Mth.PI;
+            stack.pushPose();
+            new VanillaAnimation(model, half, VanillaAnimation.Parts.NO_HEAD).head(stack);
+            var expected = new Matrix4f(base).rotateY((10 + sign * 180) * Mth.DEG_TO_RAD);
+            check(stack.last().pose().equals(expected, 1e-5f), "原版头骨未按单侧半圈限位旋转");
+            stack.popPose();
+        }
 
         model.head.setRotation(0.2f, 0.4f, 0);
         model.head.visible = false;

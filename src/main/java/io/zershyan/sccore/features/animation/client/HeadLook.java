@@ -40,7 +40,11 @@ public record HeadLook(Axis horizontal, Axis vertical) {
     public boolean pitchLocked() { return vertical.locked(); }
 
     public double turnYaw(LocalPlayer player, double input) {
-        return horizontal.turn(Mth.wrapDegrees(player.getYRot() - player.yBodyRot), input);
+        return turnYaw(player.getYRot() - player.yBodyRot, input);
+    }
+
+    double turnYaw(float relative, double input) {
+        return horizontal.turn(AnimationPose.relativeYaw(relative, horizontal.min, horizontal.max), input);
     }
 
     public double turnPitch(LocalPlayer player, double input) {
