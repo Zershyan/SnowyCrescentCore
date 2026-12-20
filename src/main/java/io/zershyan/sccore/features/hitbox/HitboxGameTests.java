@@ -9,6 +9,7 @@ import io.zershyan.sccore.features.animation.AnimationPose;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -35,7 +36,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -43,6 +47,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.UUID;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
@@ -392,6 +397,70 @@ public final class HitboxGameTests {
             test.assertTrue(InteractionRay.take(player, true, 7) == null, "过期输入不可复用");
             test.succeed();
         });
+    }
+
+    private static BlockHitResult useRay(ServerPlayer player, Vec3 origin, Vec3 direction, ClipContext.Fluid fluid) {
+        var ray = new InteractionRay(origin, direction.normalize());
+        new InteractionRay.Input(true, 9, ray).remember(player);
+        var input = Objects.requireNonNull(InteractionRay.take(player, true, 9), "测试眼位应通过包校验");
+        return input.useItem(player, () -> Item.getPlayerPOVHitResult(player.level(), player, fluid), null);
+    }
+
+    private static BlockHitResult outline(ServerPlayer player, Vec3 from, Vec3 to) {
+        return player.level().clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedItemFace(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var eye = player.getEyePosition();
+        var block = ground.south().above(2);
+        test.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+        var origin = eye.add(0.9, 0, 0);
+        var front = useRay(player, origin, new Vec3(-0.65, 0, 0.5), ClipContext.Fluid.NONE);
+        test.assertTrue(front.getType() == HitResult.Type.BLOCK && front.getBlockPos().equals(block)
+                && front.getDirection() == Direction.NORTH && front.getLocation().closerThan(eye.add(0.25, 0, 0.5), 1e-6),
+                "偏移眼位仍可命中可见的正面");
+        var side = useRay(player, origin, new Vec3(-0.4, 0, 1), ClipContext.Fluid.NONE);
+        test.assertTrue(side.getType() == HitResult.Type.MISS, "正面遮挡的同格侧面不能用于放桶");
+        var edgeOrigin = eye.add(1, 0, 0.5);
+        var west = new Vec3(-1, 0, 0);
+        var eastFace = outline(player, edgeOrigin, edgeOrigin.add(west));
+        var northFace = outline(player, eye, eye.add(1, 0, 1));
+        test.assertTrue(eastFace.getBlockPos().equals(block) && northFace.getBlockPos().equals(block)
+                && eastFace.getDirection() == Direction.EAST && northFace.getDirection() == Direction.NORTH
+                && eastFace.getLocation().closerThan(northFace.getLocation(), 1e-6), "棱边应有同点异面的两个命中");
+        var edge = useRay(player, edgeOrigin, west, ClipContext.Fluid.NONE);
+        test.assertTrue(edge.getType() == HitResult.Type.MISS, "同一棱边的相同交点也不能更换命中面");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedItemPoint(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var step = ground.south().above();
+        var level = test.getLevel();
+        level.setBlockAndUpdate(step, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
+        var eye = player.getEyePosition();
+        var over = eye.add(0, 0, 1.15);
+        var down = new Vec3(0, -1, 0);
+        var low = outline(player, over, over.add(down.scale(2)));
+        var high = outline(player, eye, low.getLocation());
+        test.assertTrue(low.getBlockPos().equals(step) && high.getBlockPos().equals(step)
+                && low.getDirection() == Direction.UP && high.getDirection() == Direction.UP
+                && high.getLocation().y - low.getLocation().y > 0.49, "楼梯应有同格同面、深度不同的两个交点");
+        test.assertTrue(useRay(player, over, down, ClipContext.Fluid.NONE).getType() == HitResult.Type.MISS,
+                "不能穿过上级台阶拾取下级台阶");
+        level.setBlockAndUpdate(step, Blocks.WATER.defaultBlockState());
+        var water = useRay(player, over, down, ClipContext.Fluid.SOURCE_ONLY);
+        var floor = useRay(player, over, down, ClipContext.Fluid.NONE);
+        test.assertTrue(water.getType() == HitResult.Type.BLOCK && water.getBlockPos().equals(step) && water.getDirection() == Direction.UP
+                && floor.getType() == HitResult.Type.BLOCK && floor.getBlockPos().equals(step.below()), "复核须沿用物品的流体模式");
+        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)

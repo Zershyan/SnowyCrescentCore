@@ -94,15 +94,20 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
             USE.set(new ItemUse(player, ray, null));
             use.onPick.run();
         }
-        var end = ray.end(player.blockInteractionRange());
+        double reach = player.blockInteractionRange();
+        var end = ray.end(reach);
         var hit = player.level().clip(new ClipContext(ray.origin, end, ClipContext.Block.OUTLINE, fluid, player));
-        if (!(player instanceof ServerPlayer server) || hit.getType() == HitResult.Type.MISS) return hit;
-        // 客户端只提供射线，不能把模型伸到墙后或靠移动眼位延长交互距离。
-        var eye = server.getEyePosition();
+        if (hit.getType() == HitResult.Type.MISS) return hit;
+        var eye = player.getEyePosition();
         var point = hit.getLocation();
-        var check = server.level().clip(new ClipContext(eye, point, ClipContext.Block.OUTLINE, fluid, server));
-        if (point.closerThan(eye, server.blockInteractionRange())
-                && (check.getType() == HitResult.Type.MISS || check.getBlockPos().equals(hit.getBlockPos()))) return hit;
+        if (point.closerThan(eye, reach)) {
+            // 终点恰在表面时 clip 可能返回 MISS，沿同一方向复查到射程末端。
+            var target = eye.add(point.subtract(eye).normalize().scale(reach));
+            var check = player.level().clip(new ClipContext(eye, target, ClipContext.Block.OUTLINE, fluid, player));
+            if (check.getType() == HitResult.Type.BLOCK && check.getBlockPos().equals(hit.getBlockPos())
+                    && check.getDirection() == hit.getDirection() && check.isInside() == hit.isInside()
+                    && check.getLocation().closerThan(point, 1e-6)) return hit;
+        }
         return BlockHitResult.miss(end, Direction.getNearest(ray.direction.x, ray.direction.y, ray.direction.z), BlockPos.containing(end));
     }
 }

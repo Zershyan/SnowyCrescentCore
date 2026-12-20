@@ -21,6 +21,7 @@ public final class FirstPersonAim {
     private record Frame(LocalPlayer player, Vec3 offset, InteractionRay ray) {}
     private static @Nullable Frame displayed;
     private static @Nullable InteractionRay picking;
+    private static boolean vanillaEyes;
 
     public static boolean enabled(LocalPlayer player) {
         var mc = Minecraft.getInstance();
@@ -57,7 +58,7 @@ public final class FirstPersonAim {
 
     private static @Nullable Frame frame(Entity entity) {
         var frame = displayed;
-        if (frame == null || frame.player != entity) return null;
+        if (frame == null || frame.player != entity || vanillaEyes) return null;
         var mc = Minecraft.getInstance();
         return mc.isSameThread() && !mc.gameRenderer.getMainCamera().isDetached() && deferPick() ? frame : null;
     }
@@ -73,7 +74,17 @@ public final class FirstPersonAim {
     }
 
     public static @Nullable InteractionRay picking(Entity entity) {
-        return picking != null && displayed != null && displayed.player == entity && Minecraft.getInstance().isSameThread() ? picking : null;
+        return picking != null && frame(entity) != null ? picking : null;
+    }
+
+    public static <T> T withVanillaEyes(Supplier<T> action) {
+        boolean previous = vanillaEyes;
+        vanillaEyes = true;
+        try {
+            return action.get();
+        } finally {
+            vanillaEyes = previous;
+        }
     }
 
     public static HitResult pick(Entity entity, Supplier<HitResult> action) {

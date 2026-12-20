@@ -30,8 +30,11 @@ public abstract class MixinMultiPlayerGameMode {
     @ModifyArg(method = "useItem", index = 1, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;startPrediction(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/client/multiplayer/prediction/PredictiveAction;)V"))
     private PredictiveAction sccore$use(PredictiveAction action, @Local(argsOnly = true) Player player) {
         var ray = FirstPersonAim.current(player);
-        if (ray == null || !(player instanceof LocalPlayer local) || !local.connection.hasChannel(InteractionRay.Input.TYPE)) return action;
-        return sequence -> ray.useItem(player, () -> action.predict(sequence),
-                () -> PacketDistributor.sendToServer(new InteractionRay.Input(true, sequence, ray)));
+        if (ray == null || !(player instanceof LocalPlayer local)) return action;
+        return sequence -> FirstPersonAim.withVanillaEyes(() -> {
+            if (!local.connection.hasChannel(InteractionRay.Input.TYPE)) return action.predict(sequence);
+            return ray.useItem(player, () -> action.predict(sequence),
+                    () -> PacketDistributor.sendToServer(new InteractionRay.Input(true, sequence, ray)));
+        });
     }
 }
