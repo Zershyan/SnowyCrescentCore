@@ -151,12 +151,16 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
                                              @Share("itemRay") LocalBooleanRef expected) {
         if (!expected.get()) return original.call(mode, actor, level, stack, hand);
         var ray = InteractionRay.take(actor, true, packet.getSequence());
-        if (ray == null) {
-            int slot = hand == InteractionHand.MAIN_HAND ? actor.getInventory().selected : Inventory.SLOT_OFFHAND;
-            actor.connection.send(new ClientboundContainerSetSlotPacket(ClientboundContainerSetSlotPacket.PLAYER_INVENTORY, 0, slot, stack));
-            return InteractionResult.FAIL;
+        var inventory = actor.getInventory();
+        int slot = hand == InteractionHand.MAIN_HAND ? inventory.selected : Inventory.SLOT_OFFHAND;
+        var result = ray == null ? InteractionResult.FAIL
+                : ray.useItem(actor, () -> original.call(mode, actor, level, stack, hand), null);
+        // 射线有效时目标也可能消失，原版不会同步未变化的手持物品。
+        if (!result.consumesAction()) {
+            actor.connection.send(new ClientboundContainerSetSlotPacket(ClientboundContainerSetSlotPacket.PLAYER_INVENTORY,
+                    0, slot, inventory.getItem(slot)));
         }
-        return ray.useItem(actor, () -> original.call(mode, actor, level, stack, hand), null);
+        return result;
     }
 
     @Inject(method = "handleUseItemOn", at = @At("HEAD"), cancellable = true)

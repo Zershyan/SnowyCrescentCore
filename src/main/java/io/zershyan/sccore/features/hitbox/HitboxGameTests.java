@@ -474,6 +474,56 @@ public final class HitboxGameTests {
         test.succeed();
     }
 
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucketLostTargetMainHand(GameTestHelper test) {
+        checkLostBucketTarget(test, InteractionHand.MAIN_HAND);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucketLostTargetOffHand(GameTestHelper test) {
+        checkLostBucketTarget(test, InteractionHand.OFF_HAND);
+    }
+
+    private static void checkLostBucketTarget(GameTestHelper test, InteractionHand hand) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var level = test.getLevel();
+        var target = ground.above(4);
+        var vanilla = ground.south().above(2);
+        var ray = new InteractionRay(player.getEyePosition(), new Vec3(0, 1, 0));
+        try (var listener = new MovementListener(player)) {
+            player.getInventory().selected = 4;
+            player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+            level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+            var predicted = ray.useItem(player, () -> Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE),
+                    () -> new InteractionRay.Input(true, 1, ray).remember(player));
+            test.assertTrue(predicted.getType() == HitResult.Type.BLOCK && predicted.getBlockPos().equals(target)
+                    && predicted.getDirection() == Direction.DOWN, "水桶应先预测命中头顶方块的底面");
+
+            level.removeBlock(target, false);
+            new ServerboundUseItemPacket(hand, 1, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(target.below()).isEmpty() && level.getFluidState(vanilla).isEmpty()
+                    && player.getItemInHand(hand).is(Items.WATER_BUCKET), "目标消失后不能放水或消耗水桶");
+            var correction = listener.handCorrection;
+            int slot = hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : Inventory.SLOT_OFFHAND;
+            test.assertTrue(correction != null && correction.getSlot() == slot && correction.getItem().is(Items.WATER_BUCKET),
+                    "补充射线有效但目标消失后应校正水桶：" + hand);
+
+            listener.handCorrection = null;
+            new ServerboundUseItemPacket(hand, 2, 0, -90).handle(listener);
+            test.assertTrue(listener.handCorrection == null && player.getItemInHand(hand).is(Items.WATER_BUCKET),
+                    "无补充射线时朝天空使用水桶不应额外校正");
+
+            level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+            new InteractionRay.Input(true, 3, ray).remember(player);
+            new ServerboundUseItemPacket(hand, 3, 0, 0).handle(listener);
+            test.assertTrue(listener.handCorrection == null && level.getFluidState(target.below()).isSource()
+                    && level.getFluidState(vanilla).isEmpty(), "恢复目标后同一射线应正常放水且不额外校正");
+        }
+        test.succeed();
+    }
+
     private static BlockHitResult useRay(ServerPlayer player, Vec3 origin, Vec3 direction, ClipContext.Fluid fluid) {
         var ray = new InteractionRay(origin, direction.normalize());
         new InteractionRay.Input(true, 9, ray).remember(player);
