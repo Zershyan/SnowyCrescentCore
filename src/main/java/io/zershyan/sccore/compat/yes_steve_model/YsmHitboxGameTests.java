@@ -18,10 +18,11 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Matrix4f;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
-import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.HEAD;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 
 @PrefixGameTestTemplate(false)
 public final class YsmHitboxGameTests {
@@ -34,22 +35,20 @@ public final class YsmHitboxGameTests {
         var info = player.getData(YsmAttachments.MODEL_INFO);
         info.setModelSelection(PublishedModelId.INTRINSIC_DEFAULT, "default");
         info.setDisabled(false);
-        test.succeedWhen(() -> {
+        var sequence = test.startSequence();
+        sequence.thenWaitUntil(() -> test.assertTrue(YsmServer.sample(player, PlayerBody.REST) != null, "未取得 YSM 内置模型"));
+        sequence.thenExecute(() -> {
             var source = ServerModelService.current().flatMap(ServerModelService::catalog).flatMap(catalog -> catalog.defaultModel());
             var settings = source.orElseThrow(() -> new GameTestAssertException("未加载 YSM 默认目录"))
                     .view().getMetadata().getPlayerSettings();
-            var sample = YsmServer.sample(player, PlayerBody.REST);
-            if (sample == null) {
-                test.fail("未取得 YSM 内置模型");
-                return;
-            }
+            var sample = Objects.requireNonNull(YsmServer.sample(player, PlayerBody.REST));
             var geometry = (YsmGeometry) sample.model();
             double height = sample.shape().bounds().getYsize();
             test.assertTrue(geometry.parts().size() >= 10 && height > 1.6 && height < 1.95, "主体部件丢失或内置模型未应用倍率：" + height);
             test.assertTrue(geometry.parts().stream().noneMatch(part -> part.name().contains("Hair")), "头发被计入碰撞");
             var root = YsmGeometry.base(player, settings.widthScale(), settings.heightScale());
             halfTurn(test, player, geometry, root);
-            var transforms = geometry.sample(root.translateLocal(0.05f, 0, 0), PlayerBody.REST);
+            var transforms = geometry.sample(new Matrix4f(root).translateLocal(0.05f, 0, 0), PlayerBody.REST);
             double rest = sample.shape().bounds().minX;
             YsmServer.receive(player, geometry.signature() + 1, transforms);
             test.assertTrue(Math.abs(minX(player) - rest) < 1e-6, "错误模型签名被接受");
@@ -57,9 +56,11 @@ public final class YsmHitboxGameTests {
             test.assertTrue(Math.abs(minX(player) - rest - 0.05) < 1e-6, "正确模型倍率下的合法骨架未生效");
             player.tickCount += 5;
             test.assertTrue(Math.abs(minX(player) - rest) < 1e-6, "已过期的姿态仍在生效");
+            movingLimbs(test, player, geometry, root);
             info.setDisabled(true);
             test.assertTrue(YsmServer.sample(player, PlayerBody.REST) == null, "禁用模型后仍有旧碰撞");
         });
+        sequence.thenSucceed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", timeoutTicks = MODEL_TIMEOUT)
@@ -88,6 +89,26 @@ public final class YsmHitboxGameTests {
             });
         }
         sequence.thenSucceed();
+    }
+
+    private static void movingLimbs(GameTestHelper test, FakePlayer player, YsmGeometry geometry, Matrix4f root) {
+        var pose = new AnimationPose();
+        pose.blend(AnimationClip.builder(1).key(LEFT_FOREARM, PITCH, 0, -45).key(RIGHT_FOOT, PITCH, 0, 30).build(), 0, 1);
+        var transforms = geometry.sample(root, pose);
+        var before = PlayerBody.shape(player);
+        YsmServer.receive(player, geometry.signature(), transforms);
+        var after = PlayerBody.shape(player);
+        for (var joint : List.of(LEFT_FOREARM, RIGHT_FOOT)) {
+            var part = geometry.parts().stream().filter(bone -> bone.joint() == joint).findFirst().orElseThrow();
+            int index = geometry.parts().indexOf(part);
+            var expected = part.box().transform(transforms[index]);
+            var actual = after.boxes().get(index);
+            test.assertTrue(expected.center().distanceToSqr(before.boxes().get(index).center()) > 1e-5, "部位未发生位移：" + joint);
+            test.assertTrue(actual.center().distanceToSqr(expected.center()) < 1e-10, "同刻查询仍命中旧部位：" + joint);
+            for (int axis = 0; axis < 3; axis++) {
+                test.assertTrue(actual.edge(axis).distanceToSqr(expected.edge(axis)) < 1e-10, "部位未跟随骨骼旋转：" + joint);
+            }
+        }
     }
 
     private static void halfTurn(GameTestHelper test, FakePlayer player, YsmGeometry geometry, Matrix4f root) {

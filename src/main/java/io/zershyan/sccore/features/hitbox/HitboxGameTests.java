@@ -273,6 +273,27 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void idleInComposter(GameTestHelper test) {
+        var player = actor(test);
+        var bin = floor(test).above();
+        test.getLevel().setBlockAndUpdate(bin, Blocks.COMPOSTER.defaultBlockState());
+        var bottom = place(player, bin).subtract(0, 14.0 / 16, 0);
+        var rim = new AABB(bin).setMinX(bin.getX() + 14.0 / 16);
+        try (var listener = new MovementListener(player)) {
+            for (int i = 0; i < 5; i++) {
+                player.tickCount++;
+                PlayerBody.render(player, PlayerBody.vanilla(player, PlayerBody.REST, false));
+                player.move(MoverType.SELF, new Vec3(0, i == 0 ? -1 : -0.08, 0));
+                test.assertTrue(player.onGround() && player.position().distanceToSqr(bottom) < 1e-10, "桶沿托住了手臂：" + player.position());
+                test.assertTrue(!player.getBoundingBox().intersects(rim) && PlayerContacts.touches(player, rim), "只有手臂应伸入桶沿");
+                listener.moveTo(bottom);
+                test.assertTrue(listener.correction == null, "静站时桶沿触发位置修正");
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void walkFromPathToGrass(GameTestHelper test) {
         var player = actor(test);
         var start = placeOnPath(test, player);

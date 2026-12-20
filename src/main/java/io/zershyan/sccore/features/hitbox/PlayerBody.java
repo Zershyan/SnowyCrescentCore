@@ -73,6 +73,11 @@ public final class PlayerBody {
         return body.update(player, body.sample(player, synced), false);
     }
 
+    public static void invalidateShape(ServerPlayer player) {
+        var body = player.getExistingDataOrNull(SCCAttachments.BODY);
+        if (body != null) body.current = null;
+    }
+
     public static void render(Player player, Sample sample) {
         player.getData(SCCAttachments.BODY).update(player, sample, true);
     }
