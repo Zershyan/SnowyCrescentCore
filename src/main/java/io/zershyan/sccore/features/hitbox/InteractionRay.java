@@ -11,7 +11,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -78,22 +82,51 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
 
     public Vec3 end(double reach) { return origin.add(direction.scale(reach)); }
 
+    record BucketTarget(InteractionRay ray, ClipContext.Fluid fluid, BlockHitResult hit, @Nullable BlockState state) {
+        static @Nullable BucketTarget capture(Player player, ItemStack stack, @Nullable InteractionRay projected) {
+            if (!(stack.getItem() instanceof BucketItem bucket)) return null;
+            var fluid = bucket.content == Fluids.EMPTY ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE;
+            var ray = projected != null ? projected : new InteractionRay(player.getEyePosition(), player.getLookAngle());
+            var hit = projected == null ? ray.clip(player, fluid) : ray.pick(player, fluid);
+            var pos = hit.getBlockPos().immutable();
+            // 未命中也要保留，不能在等待期间获得新的目标。
+            var state = hit.getType() == HitResult.Type.BLOCK ? player.level().getBlockState(pos) : null;
+            return new BucketTarget(ray, fluid, hit.withPosition(pos), state);
+        }
+
+        BlockHitResult recheck(Player player, ClipContext.Fluid mode, boolean verifyEye) {
+            if (state != null && fluid == mode) {
+                var current = verifyEye || !ray.origin.equals(player.getEyePosition()) ? ray.pick(player, fluid) : ray.clip(player, fluid);
+                if (sameHit(hit, current) && player.level().getBlockState(hit.getBlockPos()) == state) return current;
+            }
+            return ray.miss(player.blockInteractionRange());
+        }
+    }
+
     private static final ThreadLocal<ItemUse> USE = new ThreadLocal<>();
 
     private static final class ItemUse {
         final Player player;
-        final InteractionRay ray;
+        final @Nullable InteractionRay ray;
+        final @Nullable BucketTarget bucket;
         boolean picked;
 
-        ItemUse(Player player, InteractionRay ray) {
+        ItemUse(Player player, @Nullable InteractionRay ray, @Nullable BucketTarget bucket) {
             this.player = player;
             this.ray = ray;
+            this.bucket = bucket;
         }
     }
 
     public <T> T useItem(Player player, Supplier<T> action, @Nullable Runnable afterPick) {
+        return useItem(player, this, null, action, afterPick);
+    }
+
+    static <T> T useItem(Player player, @Nullable InteractionRay ray, @Nullable BucketTarget bucket,
+                         Supplier<T> action, @Nullable Runnable afterPick) {
+        if (ray == null && bucket == null) return action.get();
         var previous = USE.get();
-        var use = new ItemUse(player, this);
+        var use = new ItemUse(player, ray, bucket);
         USE.set(use);
         T result;
         try {
@@ -110,22 +143,41 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
     public static @Nullable BlockHitResult itemHit(Player player, ClipContext.Fluid fluid) {
         var use = USE.get();
         if (use == null || use.player != player) return null;
-        var ray = use.ray;
         use.picked = true;
-        double reach = player.blockInteractionRange();
-        var end = ray.end(reach);
-        var hit = player.level().clip(new ClipContext(ray.origin, end, ClipContext.Block.OUTLINE, fluid, player));
+        var ray = use.ray;
+        var bucket = use.bucket;
+        // 在桶实际拾取时复核，实体交互或物品事件都可能已改变方块。
+        if (bucket != null) return bucket.recheck(player, fluid, ray != null);
+        return ray == null ? null : ray.pick(player, fluid);
+    }
+
+    private BlockHitResult clip(Player player, ClipContext.Fluid fluid) {
+        return player.level().clip(new ClipContext(origin, end(player.blockInteractionRange()), ClipContext.Block.OUTLINE, fluid, player));
+    }
+
+    private BlockHitResult pick(Player player, ClipContext.Fluid fluid) {
+        var hit = clip(player, fluid);
         if (hit.getType() == HitResult.Type.MISS) return hit;
         var eye = player.getEyePosition();
         var point = hit.getLocation();
+        double reach = player.blockInteractionRange();
         if (point.closerThan(eye, reach)) {
             // 终点恰在表面时 clip 可能返回 MISS，沿同一方向复查到射程末端。
             var target = eye.add(point.subtract(eye).normalize().scale(reach));
             var check = player.level().clip(new ClipContext(eye, target, ClipContext.Block.OUTLINE, fluid, player));
-            if (check.getType() == HitResult.Type.BLOCK && check.getBlockPos().equals(hit.getBlockPos())
-                    && check.getDirection() == hit.getDirection() && check.isInside() == hit.isInside()
-                    && check.getLocation().closerThan(point, 1e-6)) return hit;
+            if (sameHit(hit, check)) return hit;
         }
-        return BlockHitResult.miss(end, Direction.getNearest(ray.direction.x, ray.direction.y, ray.direction.z), BlockPos.containing(end));
+        return miss(reach);
+    }
+
+    private static boolean sameHit(BlockHitResult hit, BlockHitResult check) {
+        return check.getType() == HitResult.Type.BLOCK && check.getBlockPos().equals(hit.getBlockPos())
+                && check.getDirection() == hit.getDirection() && check.isInside() == hit.isInside()
+                && check.getLocation().closerThan(hit.getLocation(), 1e-6);
+    }
+
+    private BlockHitResult miss(double reach) {
+        var end = end(reach);
+        return BlockHitResult.miss(end, Direction.getNearest(direction.x, direction.y, direction.z), BlockPos.containing(end));
     }
 }
