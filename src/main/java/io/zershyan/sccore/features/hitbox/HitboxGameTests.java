@@ -5,6 +5,7 @@ import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
+import io.zershyan.sccore.features.animation.AnimationPose;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
@@ -41,6 +42,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Comparator;
 import java.util.UUID;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
@@ -52,11 +54,14 @@ public final class HitboxGameTests {
     private static final ResourceLocation SHIFT = SCCore.id("gametest/through_wall");
     private static final ResourceLocation OUTSIDE = SCCore.id("gametest/outside_body");
     private static final ResourceLocation DASH = SCCore.id("gametest/arm_dash");
+    private static final ResourceLocation LOOK = SCCore.id("gametest/limited_head");
 
     public static void registerPoses(RegisterAnimationMovementsEvent event) {
         event.registerPose(ARM, AnimationClip.builder(10).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0).build());
         event.registerPose(SHIFT, AnimationClip.builder(10).key(ROOT, Z, 0, -48).build());
         event.registerPose(OUTSIDE, AnimationClip.builder(10).key(ROOT, Z, 0, -96).build());
+        event.registerPose(LOOK, AnimationClip.builder(10).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 15)
+                .key(HEAD, YAW, 0, -10).key(HEAD, YAW_MAX, 0, 30).build());
         event.register(DASH, AnimationClip.builder(2).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0)
                 .movement(AnimationClip.MovementChannel.Z, 0, 0).movement(AnimationClip.MovementChannel.Z, 1, 4).build());
     }
@@ -266,6 +271,25 @@ public final class HitboxGameTests {
         } finally {
             test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
         }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void limitedHead(GameTestHelper test) {
+        var player = actor(test);
+        place(player, floor(test));
+        player.setXRot(60);
+        player.yBodyRot = 179;
+        player.yHeadRot = -179;
+        SCCoreApi.animations(player).play(LOOK, LOOK, 10);
+        var actual = PlayerBody.shape(player);
+        var fixed = new AnimationPose();
+        fixed.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 20).key(HEAD, YAW, 0, -8).build(), 0, 1);
+        var expected = VanillaBody.model(false).sample(player, fixed);
+        var head = expected.boxes().stream().max(Comparator.comparingDouble(box -> box.center().y)).orElseThrow();
+        test.assertTrue(actual.boxes().stream().anyMatch(box -> box.turn(head) > 0.99999 && box.center().distanceTo(head.center()) < 1e-5),
+                "头部碰撞箱未限制俯仰或未按跨 ±180° 的相对偏航旋转");
+        test.assertTrue(player.getXRot() == 60 && player.yHeadRot == -179, "采样碰撞箱不应改写玩家角度");
+        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)

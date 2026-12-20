@@ -54,6 +54,7 @@ public final class PlayerBody {
             if (layers != null && !layers.entries().isEmpty()) {
                 var animation = new AnimationPose();
                 animation.sampleLayers(AnimationMovementHandler.clips(server), layers, AnimationLayers.EMPTY, player.level().getGameTime(), 0);
+                animation.look(player, 1);
                 pose = animation;
             }
             var ysm = SCCCompatFactory.YSM.body(server, pose);

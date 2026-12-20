@@ -71,6 +71,17 @@ final class FirstPersonChecks {
         var rotation = HeadCameraTransform.rotation(reference, actual, mouse, 0);
         var forward = expected.transformDirection(0, 0, -1, new Vector3f()).normalize();
         near(rotation.transform(new Vector3f(0, 0, -1)).distance(forward), 0);
+
+        pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 3).key(HEAD, PITCH_MAX, 0, 7)
+                .key(HEAD, YAW, 0, -5).key(HEAD, YAW_MAX, 0, 20).build(), 0, 1);
+        stack.setIdentity();
+        stack.mulPose(base);
+        animation.root(stack);
+        animation.head(stack);
+        expected.rotateY(15 * Mth.DEG_TO_RAD - 0.4f).rotateX(10 * Mth.DEG_TO_RAD);
+        check(stack.last().pose().equals(expected, 1e-5f), "复合姿势的转角范围必须在头骨局部计算");
+        near(model.head.xRot, 0.2);
+        near(model.head.yRot, 0.4);
     }
 
     private static void bodyParts() {

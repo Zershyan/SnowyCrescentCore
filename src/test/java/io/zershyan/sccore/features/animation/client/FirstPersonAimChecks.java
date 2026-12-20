@@ -41,5 +41,24 @@ public final class FirstPersonAimChecks {
         check(HeadLook.of(pose).pitchLocked() && !HeadLook.of(pose).yawLocked(), "零角度关键帧或单轴约束失效");
         pose.blend(AnimationClip.builder(1).key(HEAD, YAW, 0, 90).build(), 0, 1);
         check(HeadLook.of(pose).pitchLocked() && HeadLook.of(pose).yawLocked(), "完整头部约束失效");
+        limitedTurn();
+    }
+
+    private static void limitedTurn() {
+        var pose = new AnimationPose();
+        pose.blend(AnimationClip.builder(10).key(HEAD, PITCH, 0, 12).key(HEAD, PITCH_MIN, 0, -20)
+                .key(HEAD, PITCH_MAX, 0, 30).key(HEAD, PITCH_MAX, 10, 10).build(), 5, 1);
+        var look = HeadLook.of(pose);
+        check(!look.pitchLocked() && !look.yawLocked(), "限位不能锁死或串轴");
+        near((float) look.horizontal().turn(35, 300), 300);
+        near((float) look.vertical().turn(0, 10), 10);
+        near(15 + (float) look.vertical().turn(15, 1000) * 0.15f, 20);
+        near(25 + (float) look.vertical().turn(25, -10) * 0.15f, 18.5);
+        near((float) look.vertical().turn(25, 10), 0);
+        pose.blend(AnimationClip.builder(1).key(HEAD, YAW, 0, -10).key(HEAD, YAW_MIN, 0, -32).build(), 0, 1);
+        var yaw = HeadLook.of(pose).horizontal();
+        near((float) yaw.turn(0, 100), 0);
+        near(-15 + (float) yaw.turn(-15, -1000) * 0.15f, -32);
+        near((float) HeadLook.of(pose).vertical().turn(-20, -10), 0);
     }
 }

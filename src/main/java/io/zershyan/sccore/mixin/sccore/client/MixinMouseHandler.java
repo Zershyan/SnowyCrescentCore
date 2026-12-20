@@ -36,10 +36,10 @@ public abstract class MixinMouseHandler {
     @WrapOperation(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
     private void sccore$turn(LocalPlayer player, double dx, double dy, Operation<Void> original) {
         var look = HeadLook.turn(player, dx, dy);
-        if (look.yawLocked()) smoothTurnX.reset();
-        if (look.pitchLocked()) smoothTurnY.reset();
-        if (!look.yawLocked() || !look.pitchLocked()) {
-            original.call(player, look.yawLocked() ? 0 : dx, look.pitchLocked() ? 0 : dy);
-        }
+        double x = look.turnYaw(player, dx);
+        double y = look.turnPitch(player, dy);
+        if (x != dx || look.yawLocked()) smoothTurnX.reset();
+        if (y != dy || look.pitchLocked()) smoothTurnY.reset();
+        if (!look.yawLocked() || !look.pitchLocked()) original.call(player, x, y);
     }
 }

@@ -4,20 +4,29 @@ import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Channel;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
+import io.zershyan.sccore.api.animation.clip.AnimationClip.Key;
 import io.zershyan.sccore.api.animation.pose.JointPose;
 import io.zershyan.sccore.api.animation.Playback;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 
+import java.util.List;
 import java.util.Map;
+
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
+import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.HEAD;
 
 /** 稀疏通道保留原模型权重，直到后端拿到本帧基础姿态再合成。 */
 public final class AnimationPose implements JointPose {
-    private static final int STRIDE = Channel.values().length;
-    private static final int SIZE = Joint.values().length * STRIDE;
+    private static final int STRIDE = ROLL.ordinal() + 1;
+    private static final int HEAD_STRIDE = Channel.values().length;
+    private static final int SIZE = (Joint.values().length - 1) * STRIDE + HEAD_STRIDE;
+    private static final int HEAD_INDEX = HEAD.ordinal() * STRIDE;
     private final float[] values = new float[SIZE];
     private final float[] weights = new float[SIZE];
     private int mask;
+    private float lookPitch = Float.NaN, lookYaw = Float.NaN;
 
     public boolean isEmpty() {
         return mask == 0;
@@ -28,36 +37,65 @@ public final class AnimationPose implements JointPose {
         return (mask & (1 << joint.ordinal())) != 0;
     }
 
+    // 只有头部需要额外四条限位轨，避免每帧给所有关节扩容。
+    private static int offset(int joint) {
+        return joint * STRIDE + (joint > HEAD.ordinal() ? HEAD_STRIDE - STRIDE : 0);
+    }
+
     public boolean overrides(Joint joint, Channel channel) {
-        return weights[joint.ordinal() * STRIDE + channel.ordinal()] >= 1;
+        return (joint == HEAD || channel.ordinal() < STRIDE) && weights[offset(joint.ordinal()) + channel.ordinal()] >= 1;
+    }
+
+    // 两套模型的头骨初姿不同，限位使用同一帧的玩家俯仰和相对身体的偏航。
+    public void look(Player player, float partial) {
+        if (!has(HEAD)) return;
+        lookPitch = player.getViewXRot(partial) * Mth.DEG_TO_RAD;
+        float body = Mth.rotLerp(partial, player.yBodyRotO, player.yBodyRot);
+        lookYaw = Mth.wrapDegrees(player.getViewYRot(partial) - body) * Mth.DEG_TO_RAD;
     }
 
     @Override
     public float resolve(Joint joint, Channel channel, float base) {
-        int index = joint.ordinal() * STRIDE + channel.ordinal();
-        return values[index] + base * (1 - weights[index]);
+        if (joint != HEAD && channel.ordinal() >= STRIDE) return base;
+        int index = offset(joint.ordinal()) + channel.ordinal();
+        float value = values[index] + base * (1 - weights[index]);
+        if (joint != HEAD) return value;
+        if (channel == PITCH) return value + limited(lookPitch, base, weights[index], PITCH_MIN, PITCH_MAX);
+        if (channel == YAW) return value + limited(lookYaw, base, weights[index], YAW_MIN, YAW_MAX);
+        return value;
+    }
+
+    private float limited(float look, float base, float weight, Channel min, Channel max) {
+        float input = Float.isNaN(look) ? base : look;
+        return Math.clamp(input * weight, values[HEAD_INDEX + min.ordinal()], values[HEAD_INDEX + max.ordinal()]);
     }
 
     // 分开平滑动画值和覆盖权重，玩家每帧输入的基础姿态不参与插值。
     public void approach(AnimationPose target, float amount) {
         if (amount <= 0 || !Float.isFinite(amount)) return;
+        lookPitch = target.lookPitch;
+        lookYaw = target.lookYaw;
         int pending = mask | target.mask;
         while (pending != 0) {
             int joint = Integer.numberOfTrailingZeros(pending);
             int bit = 1 << joint;
             pending &= ~bit;
             boolean active = (target.mask & bit) != 0;
-            for (int channel = 0; channel < STRIDE; channel++) {
-                int index = joint * STRIDE + channel;
+            int start = offset(joint);
+            int count = joint == HEAD.ordinal() ? HEAD_STRIDE : STRIDE;
+            for (int channel = 0; channel < count; channel++) {
+                int index = start + channel;
                 float delta = target.values[index] - values[index];
-                if (channel >= Channel.PITCH.ordinal()) delta = (float) Math.IEEEremainder(delta, Math.TAU);
+                if (channel >= PITCH.ordinal() && channel <= ROLL.ordinal()) delta = (float) Math.IEEEremainder(delta, Math.TAU);
                 float weight = target.weights[index];
                 if (amount >= 1 || Math.abs(delta) < 1e-5f && Math.abs(weight - weights[index]) < 1e-5f) {
                     values[index] = target.values[index];
                     weights[index] = weight;
                 } else {
-                    values[index] += amount * delta;
                     weights[index] = Mth.lerp(amount, weights[index], weight);
+                    // 已接管的轴只平滑入场权重，边界随本帧关键帧生效。
+                    if (channel >= STRIDE && weight == 1) values[index] = target.values[index] * weights[index];
+                    else values[index] += amount * delta;
                     active = true;
                 }
             }
@@ -81,14 +119,30 @@ public final class AnimationPose implements JointPose {
         for (var joint : clip.joints().entrySet()) {
             int ordinal = joint.getKey().ordinal();
             mask |= 1 << ordinal;
-            for (var track : joint.getValue().entrySet()) {
+            int start = offset(ordinal);
+            var tracks = joint.getValue();
+            for (var track : tracks.entrySet()) {
                 Channel channel = track.getKey();
-                int index = ordinal * STRIDE + channel.ordinal();
+                if (channel.ordinal() >= STRIDE) continue;
                 float value = AnimationTimeline.sample(track.getValue(), tick);
-                if (channel.ordinal() >= Channel.PITCH.ordinal()) value *= Mth.DEG_TO_RAD;
-                values[index] = Mth.lerp(weight, values[index], value);
-                weights[index] = Mth.lerp(weight, weights[index], 1);
+                if (channel.ordinal() >= PITCH.ordinal()) value *= Mth.DEG_TO_RAD;
+                mix(start + channel.ordinal(), value, weight);
+            }
+            if (joint.getKey() == HEAD) {
+                if (tracks.containsKey(PITCH)) mixLimits(tracks, PITCH_MIN, PITCH_MAX, tick, weight);
+                if (tracks.containsKey(YAW)) mixLimits(tracks, YAW_MIN, YAW_MAX, tick, weight);
             }
         }
+    }
+
+    // 上层覆盖某个轴时，没写的边界按零混合，不继承下层的转动范围。
+    private void mixLimits(Map<Channel, List<Key>> tracks, Channel min, Channel max, double tick, float weight) {
+        mix(HEAD_INDEX + min.ordinal(), AnimationTimeline.sample(tracks.get(min), tick, 0) * Mth.DEG_TO_RAD, weight);
+        mix(HEAD_INDEX + max.ordinal(), AnimationTimeline.sample(tracks.get(max), tick, 0) * Mth.DEG_TO_RAD, weight);
+    }
+
+    private void mix(int index, float value, float weight) {
+        values[index] = Mth.lerp(weight, values[index], value);
+        weights[index] = Mth.lerp(weight, weights[index], 1);
     }
 }

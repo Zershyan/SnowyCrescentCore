@@ -19,6 +19,7 @@ import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 public final class YsmChecks {
     public static void run() {
         firstPerson();
+        limitedHead();
         var base = new Matrix4f().translation(3, -2, 5).rotateY(0.8f).scale(1, 0.6f, 1);
         var parent = new Matrix4f().translate(0.125f, 0.25f, 0).rotateX(0.3f);
         var bonePose = new Matrix4f(parent).rotateZ(0.6f);
@@ -66,6 +67,23 @@ public final class YsmChecks {
             }), "应保留提取器的失败结果");
             near(shin.getRotationX(), 0.5);
         }
+    }
+
+    private static void limitedHead() {
+        var proto = BoneProto.newBuilder().setName("Head").addPivot(0, 0, 0).addRotate(0.1f, 0.2f, 0).build();
+        var bone = new AnimatedGeoBone(new GeoBone(proto, null), new float[AnimatedGeoModel.BONE_ATTRIBUTE_COUNT], 0);
+        bone.setRotation(-0.7f, 1, 0.4f);
+        var pose = new AnimationPose();
+        pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 20)
+                .key(HEAD, YAW, 0, 15).key(HEAD, YAW_MIN, 0, -30).build(), 0, 1);
+        new YsmRig(List.of(bone)).extract(pose, () -> {
+            near(bone.getRotationX(), 0.1 - Math.toRadians(25));
+            near(bone.getRotationY(), 0.2 + Math.toRadians(15));
+            near(bone.getRotationZ(), 0.4);
+            return true;
+        });
+        near(bone.getRotationX(), -0.7);
+        near(bone.getRotationY(), 1);
     }
 
     private static void firstPerson() {
