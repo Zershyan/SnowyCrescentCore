@@ -35,6 +35,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -45,8 +46,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -325,6 +328,52 @@ public final class HitboxGameTests {
         }
         test.assertTrue(player.onGround() && Math.abs(player.getY() - start.y - 1.0 / 16) < 1e-6, "疾跑应平稳踏上草方块");
         test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void jumpWithFootUnderSlab(GameTestHelper test) {
+        var ground = floor(test);
+        var slab = ground.south().above();
+        test.getLevel().setBlockAndUpdate(slab, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        var player = jumpAtSlab(test, slab);
+        double rise = player.getY() - slab.getY();
+        test.assertTrue(!player.onGround() && Math.abs(rise - player.getAttributeValue(Attributes.JUMP_STRENGTH)) < 1e-6,
+                "抬腿碰到半砖下沿截断了起跳：" + rise);
+        test.assertTrue(player.horizontalCollision && Math.abs(player.getBoundingBox().maxZ - slab.getZ()) < 1e-6,
+                "起跳时原版碰撞箱仍应停在半砖侧面");
+        for (int i = 0; i < 16 && !player.onGround(); i++) {
+            player.zza = 1;
+            player.aiStep();
+        }
+        test.assertTrue(player.onGround() && Math.abs(player.getY() - slab.getY() - 1) < 1e-6, "一次跳跃未能登上半砖");
+
+        var ceiling = ground.above(3);
+        test.getLevel().setBlockAndUpdate(ceiling, Blocks.STONE.defaultBlockState());
+        var blocked = jumpAtSlab(test, slab);
+        test.assertTrue(blocked.verticalCollision && Math.abs(blocked.getBoundingBox().maxY - ceiling.getY()) < 1e-6,
+                "头顶的真实方块仍应限制跳跃");
+        test.succeed();
+    }
+
+    private static FakePlayer jumpAtSlab(GameTestHelper test, BlockPos slab) {
+        var player = actor(test);
+        var start = place(player, slab.north().below()).add(0, 0, 0.125);
+        player.setPos(start);
+        player.setOnGround(true);
+        player.walkAnimation.setSpeed(0.4f);
+        var frame = PlayerBody.vanilla(player, PlayerBody.REST, false);
+        PlayerBody.render(player, frame);
+        var body = PlayerBody.shape(player);
+        var block = new AABB(slab).move(-start.x, -start.y, -start.z);
+        var lip = block.setMinY(0.5);
+        double jump = player.getAttributeValue(Attributes.JUMP_STRENGTH);
+        test.assertTrue(PlayerBody.active(player) && body.touches(block.setMaxY(0.5)) && !body.touches(lip)
+                && body.touches(lip.move(0, -jump, 0)), "测试步态必须让前脚从半砖下方扫入下沿");
+        player.setDeltaMovement(0, 0, 0.15);
+        player.setJumping(true);
+        player.aiStep();
+        player.setJumping(false);
+        return player;
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
