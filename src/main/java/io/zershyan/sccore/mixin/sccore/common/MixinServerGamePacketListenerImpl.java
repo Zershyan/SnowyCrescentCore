@@ -59,6 +59,9 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     @Unique
     private boolean sccore$itemRayExpected;
 
+    @Unique
+    private boolean sccore$syncingEntityContact;
+
     @WrapOperation(method = "isPlayerCollidingWithAnythingNew", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/LevelReader;getCollisions(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/lang/Iterable;"))
     private Iterable<VoxelShape> sccore$blockCollisions(LevelReader level, Entity entity, AABB bounds, Operation<Iterable<VoxelShape>> original) {
@@ -68,6 +71,24 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     @ModifyReturnValue(method = "isPlayerCollidingWithAnythingNew", at = @At("RETURN"))
     private boolean sccore$entityCollisions(boolean blocked, LevelReader level, AABB before, double x, double y, double z) {
         return blocked || PlayerBody.active(player) && !PlayerContacts.overlaps(player, new Vec3(x, y, z), before).isEmpty();
+    }
+
+    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 1,
+            target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"))
+    private void sccore$applyAcceptedMove(ServerPlayer actor, double x, double y, double z, float yaw, float pitch,
+                                          Operation<Void> original, @Local AABB before) {
+        if (actor.distanceToSqr(x, y, z) <= 1e-7 || !PlayerBody.active(actor)
+                || !PlayerContacts.stoppedByEntity(actor, before, new Vec3(x, y, z))) {
+            original.call(actor, x, y, z, yaw, pitch);
+            return;
+        }
+        // 仅同步已经通过原版复核的实体接触点，后续移动统计与 lastGood 使用同一落点。
+        sccore$syncingEntityContact = true;
+        try {
+            actor.connection.teleport(actor.getX(), actor.getY(), actor.getZ(), yaw, pitch);
+        } finally {
+            sccore$syncingEntityContact = false;
+        }
     }
 
     @WrapOperation(method = "handleInteract", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
@@ -154,6 +175,7 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
+        if (sccore$syncingEntityContact) return;
         player.removeData(SCCAttachments.BODY);
         AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);

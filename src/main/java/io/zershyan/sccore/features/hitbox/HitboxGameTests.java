@@ -549,6 +549,57 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketKeepsEntitySweep(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        SCCoreApi.animations(player).play(ARM, ARM, 10);
+        var arm = PlayerBody.shape(player).boxes().stream().map(OrientedBox::bounds)
+                .max(Comparator.comparingDouble(box -> box.maxZ)).orElseThrow();
+        var boat = new Boat(test.getLevel(), start.x, start.y + 1, start.z);
+        double radius = boat.getBbWidth() / 2;
+        boat.setPos(start.add(arm.maxX + radius - 0.05, 1, arm.maxZ + radius + 0.05));
+        test.getLevel().addFreshEntity(boat);
+        try (var listener = new MovementListener(player)) {
+            // 先沿 Z 碰到船角，再沿 X 滑出；仅检查终点会漏掉中间的接触。
+            var end = start.add(-0.1, 0, 0.18);
+            var contact = start.add(-0.1, 0, 0.05);
+            test.assertTrue(PlayerContacts.overlaps(player, start, null).isEmpty()
+                    && PlayerContacts.overlaps(player, end, null).isEmpty(), "起点与终点都不应与船重叠");
+            player.setOnGround(false);
+            new ServerboundMovePlayerPacket.PosRot(end.x, end.y, end.z, 25, -10, false).handle(listener);
+            test.assertTrue(player.position().distanceToSqr(contact) < 1e-10,
+                    "移动包覆盖了手臂扫过船角的落点：" + player.position().subtract(start));
+            listener.confirm(test, contact);
+            listener.moveTo(end);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-10, "滑出船角后仍被拉回");
+        } finally {
+            boat.discard();
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketKeepsVanillaBlockCorner(GameTestHelper test) {
+        var player = actor(test);
+        var corner = floor(test).south().above();
+        test.getLevel().setBlockAndUpdate(corner, Blocks.STONE.defaultBlockState());
+        double half = player.getBbWidth() / 2;
+        var start = Vec3.atLowerCornerOf(corner).add(0.05 - half, 0, -0.05 - half);
+        var delta = new Vec3(-0.1, 0, 0.18);
+        var end = start.add(delta);
+        player.setPos(start);
+        player.setOnGround(false);
+        var clipped = Entity.collideBoundingBox(player, delta, player.getBoundingBox(), test.getLevel(), List.of());
+        test.assertTrue(Math.abs(clipped.z - 0.05) < 1e-6, "方块对照必须同样截短 Z 位移");
+        try (var listener = new MovementListener(player)) {
+            listener.moveTo(end);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-10,
+                    "只有方块截短移动时应保留原版包判定");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void animatedRaycast(GameTestHelper test) {
         var player = actor(test);
         var start = place(player, floor(test));
@@ -625,6 +676,9 @@ public final class HitboxGameTests {
         int hits;
         int interactions;
         int partInteractions;
+        InteractionResult mainPartResult = InteractionResult.PASS;
+        InteractionResult mainResult = InteractionResult.SUCCESS;
+        InteractionResult offPartResult = InteractionResult.PASS;
         @Nullable InteractionHand lastHand;
         boolean sneakingOnUse;
         boolean sneakingOnHit;
@@ -646,13 +700,13 @@ public final class HitboxGameTests {
             interactions++;
             lastHand = hand;
             sneakingOnUse = player.isShiftKeyDown();
-            return InteractionResult.SUCCESS;
+            return hand == InteractionHand.MAIN_HAND ? mainResult : InteractionResult.SUCCESS;
         }
 
         @Override
         public InteractionResult interactAt(Player player, Vec3 point, InteractionHand hand) {
             partInteractions++;
-            return InteractionResult.PASS;
+            return hand == InteractionHand.MAIN_HAND ? mainPartResult : offPartResult;
         }
 
         @Override
@@ -793,14 +847,84 @@ public final class HitboxGameTests {
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void interactBothHands(GameTestHelper test) {
         try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
-            for (var hand : InteractionHand.values()) {
-                armPacket(listener, target, hand).handle(listener);
-                ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
-            }
+            target.mainResult = InteractionResult.PASS;
+            useBothHands(listener, target);
             var step = listener.player.position().add(0, 0, 0.25);
             new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
-            test.assertTrue(target.interactions == 2 && target.lastHand == InteractionHand.OFF_HAND,
-                    "同次转向应按序处理两手的普通交互，使用点击时的眼位");
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 2 && target.lastHand == InteractionHand.OFF_HAND,
+                    "主手 PASS 后应使用点击时的眼位依次补判副手部位和普通交互");
+        }
+        test.succeed();
+    }
+
+    private static void useBothHands(MovementListener listener, MeleeTarget target) {
+        for (var hand : InteractionHand.values()) {
+            armPacket(listener, target, hand).handle(listener);
+            ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void mainInteractionStopsOffHand(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            useBothHands(listener, target);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            turn.handle(listener);
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 1 && target.lastHand == InteractionHand.MAIN_HAND,
+                    "主手普通交互成功后仍执行了副手：" + target.partInteractions + "/" + target.interactions);
+            target.mainResult = InteractionResult.CONSUME;
+            useBothHands(listener, target);
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 2 && target.lastHand == InteractionHand.MAIN_HAND,
+                    "转向先到时，不挥手的消费结果也应阻止副手");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void partInteractionStopsFallback(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            target.mainPartResult = InteractionResult.SUCCESS;
+            useBothHands(listener, target);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 0,
+                    "主手部位成功后仍执行了回退：" + target.partInteractions + "/" + target.interactions);
+            target.mainPartResult = InteractionResult.CONSUME_PARTIAL;
+            useBothHands(listener, target);
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 0, "主手部位消费后不应立即回退");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void offHandPartStopsFallback(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            target.mainResult = InteractionResult.PASS;
+            target.offPartResult = InteractionResult.CONSUME;
+            useBothHands(listener, target);
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 0, "主手等待转向时副手不能抢先执行");
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 1 && target.lastHand == InteractionHand.MAIN_HAND,
+                    "副手部位消费后不应再补普通交互");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void turnBetweenHands(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var main = InteractionHand.MAIN_HAND;
+            var off = InteractionHand.OFF_HAND;
+            armPacket(listener, target, main).handle(listener);
+            ServerboundInteractPacket.createInteractionPacket(target, false, main).handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            armPacket(listener, target, off).handle(listener);
+            ServerboundInteractPacket.createInteractionPacket(target, false, off).handle(listener);
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 1 && target.lastHand == main,
+                    "转向夹在两手之间时，主手补判的消费结果丢失");
+            target.mainResult = InteractionResult.PASS;
+            useBothHands(listener, target);
+            test.assertTrue(target.partInteractions == 3 && target.interactions == 3 && target.lastHand == off,
+                    "上一次的消费不能影响下一次主手 PASS 后的回退");
         }
         test.succeed();
     }

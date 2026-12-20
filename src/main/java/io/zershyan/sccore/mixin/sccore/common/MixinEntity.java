@@ -28,7 +28,7 @@ public abstract class MixinEntity {
             return original.call(level, entity, area);
         }
         var body = PlayerBody.shape(player);
-        var search = body.bounds().move(player.position()).expandTowards(delta).expandTowards(0, player.maxUpStep(), 0);
+        var search = PlayerContacts.sweepArea(body, player.position(), delta, player.maxUpStep());
         return PlayerContacts.obstacles(body, original.call(level, player, search));
     }
 }

@@ -1,6 +1,7 @@
 package io.zershyan.sccore.features.hitbox;
 
 import io.zershyan.sccore.registry.SCCAttachments;
+import io.zershyan.sccore.util.mixin.sccore.common.IMixinServerInteractionHandler;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket.Handler;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,8 +21,16 @@ public final class MeleeInput {
             this(target.getId(), target.getUUID(), player.getEyePosition(), player.server.getTickCount(), hand, player.getItemInHand(hand).copy());
         }
 
+        boolean expired(ServerPlayer player) {
+            return player.server.getTickCount() - tick > 1;
+        }
+
+        boolean matches(ServerPlayer player, Player target) {
+            return !expired(player) && entityId == target.getId() && targetUuid.equals(target.getUUID());
+        }
+
         @Nullable Player resolve(ServerPlayer player) {
-            if (player.server.getTickCount() - tick > 1 || !player.isAlive() || player.isSpectator()) return null;
+            if (expired(player) || !player.isAlive() || player.isSpectator()) return null;
             var level = player.serverLevel();
             var held = player.getItemInHand(hand);
             if (!ItemStack.matches(item, held) || !held.isItemEnabled(level.enabledFeatures())) return null;
@@ -32,66 +41,105 @@ public final class MeleeInput {
         }
     }
 
-    private record Part(Click click, Vec3 point) {}
-
-    private record Use(Part part, Handler handler) {
-        void retry(ServerPlayer player) {
-            var click = part.click;
-            var target = click.resolve(player);
-            if (target == null || !PlayerContacts.canInteractAt(player, target, part.point)) return;
-            if (PlayerContacts.canAim(player, target, click.eye)) handler.onInteraction(click.hand);
+    private record Completion(Click click, boolean part) {
+        boolean blocks(InteractionHand nextHand, boolean nextPart) {
+            return nextHand == click.hand ? part && !nextPart : nextHand == InteractionHand.OFF_HAND;
         }
+    }
+
+    private record Use(Click click, Vec3 point, @Nullable Handler part, @Nullable Handler normal) {
+        boolean retryAndPass(ServerPlayer player, PlayerBody body) {
+            if (part == null && normal == null) return false;
+            var target = click.resolve(player);
+            if (target == null || !PlayerContacts.canInteractAt(player, target, point)) return false;
+            if (part != null) {
+                part.onInteraction(click.hand, point);
+                if (consumed(part)) {
+                    if (normal == null) body.melee.completed = new Completion(click, true);
+                    return false;
+                }
+                if (player.getExistingDataOrNull(SCCAttachments.BODY) != body || click.resolve(player) != target) return false;
+            }
+            if (normal == null || !PlayerContacts.canAim(player, target, click.eye)) return false;
+            normal.onInteraction(click.hand);
+            if (!consumed(normal)) return true;
+            if (click.hand == InteractionHand.MAIN_HAND) body.melee.completed = new Completion(click, false);
+            return false;
+        }
+    }
+
+    private static boolean consumed(Handler handler) {
+        return handler instanceof IMixinServerInteractionHandler result && result.sccore$consumedAction();
     }
 
     private record Attack(Player target, InteractionRay ray) {}
 
     private @Nullable Click attack;
     private @Nullable Attack resolving;
-    private @Nullable Part lastPart;
+    private @Nullable Completion completed;
     private @Nullable Use mainUse;
     private @Nullable Use offUse;
 
-    private void clear() {
+    private void clearPending() {
         attack = null;
-        lastPart = null;
         mainUse = null;
         offUse = null;
     }
 
     public static Handler route(ServerPlayer player, Entity entity, Handler handler) {
         var input = player.getData(SCCAttachments.BODY).melee;
-        var part = input.lastPart;
+        var completed = input.completed;
         var main = input.mainUse;
-        input.clear();
+        var off = input.offUse;
+        input.clearPending();
+        input.completed = null;
         var ray = InteractionRay.take(player, false, entity.getId());
         if (input.resolving != null || !(entity instanceof Player target) || target == player
                 || player.isSpectator() || !PlayerBody.active(target)) return handler;
         return new Handler() {
-            // 客户端可能在同一转向包前依次尝试主手和副手。
-            private void keepMainHand(InteractionHand hand) {
-                if (hand == InteractionHand.OFF_HAND && main != null && main.part.click.resolve(player) == target) {
+            private boolean canContinue(InteractionHand hand, boolean atPart) {
+                if (completed != null && completed.click.matches(player, target) && completed.blocks(hand, atPart)) {
+                    if (atPart || hand == InteractionHand.MAIN_HAND) input.completed = completed;
+                    return false;
+                }
+                if (hand == InteractionHand.OFF_HAND && main != null && main.normal != null && main.click.matches(player, target)) {
                     input.mainUse = main;
                 }
+                return true;
+            }
+
+            private void remember(Use use) {
+                if (use.click.hand == InteractionHand.MAIN_HAND) input.mainUse = use;
+                else input.offUse = use;
             }
 
             @Override
             public void onInteraction(InteractionHand hand) {
-                keepMainHand(hand);
-                if (PlayerContacts.canAim(player, target, player.getEyePosition())) {
+                if (!canContinue(hand, false)) return;
+                var use = hand == InteractionHand.MAIN_HAND ? main : off;
+                if (input.mainUse == null && PlayerContacts.canAim(player, target, player.getEyePosition())) {
                     handler.onInteraction(hand);
-                } else if (part != null && part.click.hand == hand && part.click.resolve(player) == target) {
-                    var use = new Use(part, handler);
-                    if (hand == InteractionHand.MAIN_HAND) input.mainUse = use;
-                    else input.offUse = use;
+                    if (hand == InteractionHand.MAIN_HAND && consumed(handler)) {
+                        var click = use != null && use.click.matches(player, target) ? use.click : new Click(player, target, hand);
+                        input.completed = new Completion(click, false);
+                    }
+                } else if (use != null && use.normal == null && use.click.resolve(player) == target) {
+                    remember(new Use(use.click, use.point, use.part, handler));
                 }
             }
 
             @Override
             public void onInteraction(InteractionHand hand, Vec3 point) {
-                keepMainHand(hand);
-                if (!PlayerContacts.canInteractAt(player, target, point)) return;
-                input.lastPart = new Part(new Click(player, target, hand), point);
+                if (!canContinue(hand, true) || !PlayerContacts.canInteractAt(player, target, point)) return;
+                var click = new Click(player, target, hand);
+                // 主手普通交互还在等转向时，副手连部位事件也不能提前触发。
+                if (input.mainUse != null) {
+                    remember(new Use(click, point, handler, null));
+                    return;
+                }
                 handler.onInteraction(hand, point);
+                if (consumed(handler)) input.completed = new Completion(click, true);
+                else remember(new Use(click, point, null, null));
             }
 
             @Override
@@ -114,11 +162,16 @@ public final class MeleeInput {
         var attack = input.attack;
         var main = input.mainUse;
         var off = input.offUse;
-        input.clear();
+        input.clearPending();
+        // 转向可能夹在两手之间；只清空待执行操作，消费结果仍约束同次点击的回退包。
+        if (input.completed != null && input.completed.click.expired(player)) input.completed = null;
         if (!movement.hasRotation()) return;
         // 不重放交互包，保留后到的潜行状态、原版交互事件和挥手结算。
-        if (main != null) main.retry(player);
-        if (off != null && player.getExistingDataOrNull(SCCAttachments.BODY) == body) off.retry(player);
+        if (main != null && !main.retryAndPass(player, body)) {
+            if (off != null && off.normal != null) input.completed = null;
+            return;
+        }
+        if (off != null && player.getExistingDataOrNull(SCCAttachments.BODY) == body) off.retryAndPass(player, body);
         if (attack == null) return;
         var target = attack.resolve(player);
         if (target == null) return;
