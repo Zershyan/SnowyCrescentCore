@@ -22,6 +22,7 @@ public final class PlayerBody {
     private static Function<Player, Sample> client = player -> vanilla(player, REST, false);
     final MeleeInput melee = new MeleeInput();
     @Nullable InteractionRay.Pending aim;
+    @Nullable EntityObstacle.Sweep sweep;
     private @Nullable Level level;
     private @Nullable BodyShape current;
     private @Nullable AnimationLayers layers;
@@ -71,6 +72,11 @@ public final class PlayerBody {
                 && (!player.level().isClientSide || body.localLayers == player.getExistingDataOrNull(SCCAttachments.LOCAL))
                 && (body.tick == tick || body.rendered && body.tick == tick - 1)) return body.current;
         return body.update(player, body.sample(player, synced), false);
+    }
+
+    public static void onTeleport(Player player) {
+        var body = player.removeData(SCCAttachments.BODY);
+        if (body != null && player instanceof ServerPlayer server) body.melee.cancelUse(server);
     }
 
     public static void invalidateShape(ServerPlayer player) {

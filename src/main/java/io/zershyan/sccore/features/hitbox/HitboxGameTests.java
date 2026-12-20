@@ -22,6 +22,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +40,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.item.Item;
@@ -550,6 +552,18 @@ public final class HitboxGameTests {
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void movementPacketKeepsEntitySweep(GameTestHelper test) {
+        checkBoatCorner(test, 0.05, 0.05, new Vec3(-0.1, 0, 0.18));
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void movementPacketBelowMoveThreshold(GameTestHelper test) {
+        checkBoatCorner(test, 0.00004, 0.00013, new Vec3(-0.0001, 0, 0.00036));
+        checkBoatCorner(test, 0.00004, 0.00013, new Vec3(-0.0001, 0, 0.00022));
+        test.succeed();
+    }
+
+    private static void checkBoatCorner(GameTestHelper test, double overlap, double gap, Vec3 delta) {
         var player = actor(test);
         var start = place(player, floor(test));
         SCCoreApi.animations(player).play(ARM, ARM, 10);
@@ -557,46 +571,51 @@ public final class HitboxGameTests {
                 .max(Comparator.comparingDouble(box -> box.maxZ)).orElseThrow();
         var boat = new Boat(test.getLevel(), start.x, start.y + 1, start.z);
         double radius = boat.getBbWidth() / 2;
-        boat.setPos(start.add(arm.maxX + radius - 0.05, 1, arm.maxZ + radius + 0.05));
+        boat.setPos(start.add(arm.maxX + radius - overlap, 1, arm.maxZ + radius + gap));
         test.getLevel().addFreshEntity(boat);
         try (var listener = new MovementListener(player)) {
-            // 先沿 Z 碰到船角，再沿 X 滑出；仅检查终点会漏掉中间的接触。
-            var end = start.add(-0.1, 0, 0.18);
-            var contact = start.add(-0.1, 0, 0.05);
+            // 先沿 Z 碰到船角，再沿 X 滑出；极短的裁剪位移不会写回坐标。
+            var end = start.add(delta);
+            var clipped = delta.with(Direction.Axis.Z, gap);
+            var contact = clipped.lengthSqr() > 1e-7 ? start.add(clipped) : start;
             test.assertTrue(PlayerContacts.overlaps(player, start, null).isEmpty()
                     && PlayerContacts.overlaps(player, end, null).isEmpty(), "起点与终点都不应与船重叠");
             player.setOnGround(false);
             new ServerboundMovePlayerPacket.PosRot(end.x, end.y, end.z, 25, -10, false).handle(listener);
-            test.assertTrue(player.position().distanceToSqr(contact) < 1e-10,
+            test.assertTrue(player.horizontalCollision && player.position().distanceToSqr(contact) < 1e-14,
                     "移动包覆盖了手臂扫过船角的落点：" + player.position().subtract(start));
             listener.confirm(test, contact);
+            if (contact.equals(start)) boat.discard();
             listener.moveTo(end);
-            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-10, "滑出船角后仍被拉回");
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-14, "解除接触后仍被拉回");
         } finally {
             boat.discard();
         }
-        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void movementPacketKeepsVanillaBlockCorner(GameTestHelper test) {
+        checkBlockCorner(test, 0.05, 0.05, new Vec3(-0.1, 0, 0.18));
+        checkBlockCorner(test, 0.00004, 0.00013, new Vec3(-0.0001, 0, 0.00036));
+        test.succeed();
+    }
+
+    private static void checkBlockCorner(GameTestHelper test, double overlap, double gap, Vec3 delta) {
         var player = actor(test);
         var corner = floor(test).south().above();
         test.getLevel().setBlockAndUpdate(corner, Blocks.STONE.defaultBlockState());
         double half = player.getBbWidth() / 2;
-        var start = Vec3.atLowerCornerOf(corner).add(0.05 - half, 0, -0.05 - half);
-        var delta = new Vec3(-0.1, 0, 0.18);
+        var start = Vec3.atLowerCornerOf(corner).add(overlap - half, 0, -gap - half);
         var end = start.add(delta);
         player.setPos(start);
         player.setOnGround(false);
         var clipped = Entity.collideBoundingBox(player, delta, player.getBoundingBox(), test.getLevel(), List.of());
-        test.assertTrue(Math.abs(clipped.z - 0.05) < 1e-6, "方块对照必须同样截短 Z 位移");
+        test.assertTrue(Math.abs(clipped.z - gap) < 1e-6, "方块对照必须同样截短 Z 位移");
         try (var listener = new MovementListener(player)) {
             listener.moveTo(end);
-            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-10,
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(end) < 1e-14,
                     "只有方块截短移动时应保留原版包判定");
         }
-        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
@@ -679,6 +698,7 @@ public final class HitboxGameTests {
         InteractionResult mainPartResult = InteractionResult.PASS;
         InteractionResult mainResult = InteractionResult.SUCCESS;
         InteractionResult offPartResult = InteractionResult.PASS;
+        InteractionResult offResult = InteractionResult.SUCCESS;
         @Nullable InteractionHand lastHand;
         boolean sneakingOnUse;
         boolean sneakingOnHit;
@@ -700,7 +720,7 @@ public final class HitboxGameTests {
             interactions++;
             lastHand = hand;
             sneakingOnUse = player.isShiftKeyDown();
-            return hand == InteractionHand.MAIN_HAND ? mainResult : InteractionResult.SUCCESS;
+            return hand == InteractionHand.MAIN_HAND ? mainResult : offResult;
         }
 
         @Override
@@ -858,10 +878,256 @@ public final class HitboxGameTests {
     }
 
     private static void useBothHands(MovementListener listener, MeleeTarget target) {
-        for (var hand : InteractionHand.values()) {
-            armPacket(listener, target, hand).handle(listener);
-            ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
+        for (var hand : InteractionHand.values()) useEntity(listener, target, hand);
+    }
+
+    private static void useEntity(MovementListener listener, MeleeTarget target, InteractionHand hand) {
+        armPacket(listener, target, hand).handle(listener);
+        ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void entityBeforeOffHandItem(GameTestHelper test) {
+        for (boolean earlyTurn : List.of(false, true)) {
+            checkShield(test, earlyTurn, InteractionResult.SUCCESS, InteractionResult.PASS);
+            checkShield(test, earlyTurn, InteractionResult.PASS, InteractionResult.CONSUME);
+            checkShield(test, earlyTurn, InteractionResult.PASS, InteractionResult.PASS);
         }
+        test.succeed();
+    }
+
+    private static void checkShield(GameTestHelper test, boolean earlyTurn, InteractionResult main, InteractionResult off) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var hand = InteractionHand.OFF_HAND;
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            target.mainResult = main;
+            target.offResult = off;
+            player.setItemInHand(hand, Items.SHIELD.getDefaultInstance());
+            if (earlyTurn) turn.handle(listener);
+            useBothHands(listener, target);
+            new ServerboundUseItemPacket(hand, 1, 90, 0).handle(listener);
+            if (!earlyTurn) {
+                test.assertTrue(!player.isUsingItem(), "实体交互尚未结算，副手已举盾");
+                turn.handle(listener);
+            }
+            int uses = main.consumesAction() ? 1 : 2;
+            test.assertTrue(target.partInteractions == uses && target.interactions == uses, "物品包打乱双手实体交互顺序");
+            boolean allowed = !main.consumesAction() && !off.consumesAction();
+            test.assertTrue(player.isUsingItem() == allowed && (!allowed || player.getUsedItemHand() == hand),
+                    "仅两手实体交互均未消费时才应举盾：" + main + "/" + off);
+            player.stopUsingItem();
+            turn.handle(listener);
+            test.assertTrue(!player.isUsingItem(), "下一次转向不能重复使用物品");
+            new ServerboundUseItemPacket(hand, 2, 90, 0).handle(listener);
+            test.assertTrue(player.isUsingItem(), "已结算的点击不应阻止独立使用副手物品");
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void mainItemBeforeOffHandEntity(GameTestHelper test) {
+        var main = InteractionHand.MAIN_HAND;
+        var off = InteractionHand.OFF_HAND;
+        for (var item : List.of(Items.SHIELD, Items.STICK)) {
+            try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+                var player = listener.player;
+                player.setItemInHand(main, item.getDefaultInstance());
+                target.mainResult = InteractionResult.PASS;
+                useEntity(listener, target, main);
+                new ServerboundUseItemPacket(main, 1, 90, 0).handle(listener);
+                useEntity(listener, target, off);
+                test.assertTrue(!player.isUsingItem() && target.partInteractions == 1, "主手普通交互未完成前不得抢跑");
+                new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+                boolean shield = item == Items.SHIELD;
+                int uses = shield ? 1 : 2;
+                test.assertTrue(player.isUsingItem() == shield && target.partInteractions == uses && target.interactions == uses,
+                        "主手物品的真实结果应决定是否执行副手实体交互：" + item);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingShieldChecksHand(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            queueShield(listener, target);
+            listener.player.setItemInHand(InteractionHand.OFF_HAND, Items.SPYGLASS.getDefaultInstance());
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(!listener.player.isUsingItem() && target.interactions == 1, "换手持物后不应补用旧物品或新物品");
+        }
+        test.succeed();
+    }
+
+    private static void queueShield(MovementListener listener, MeleeTarget target) {
+        listener.player.setItemInHand(InteractionHand.OFF_HAND, Items.SHIELD.getDefaultInstance());
+        target.mainResult = target.offResult = InteractionResult.PASS;
+        useBothHands(listener, target);
+        new ServerboundUseItemPacket(InteractionHand.OFF_HAND, 1, 90, 0).handle(listener);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingShieldCancelledOnTeleport(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            queueShield(listener, target);
+            listener.teleport(player.getX(), player.getY(), player.getZ(), 90, 0);
+            listener.confirm(test, player.position(), 90, 0);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(listener.handCorrection != null && !player.isUsingItem() && target.interactions == 0,
+                    "传送应撤销预测，不能在新位置补判交互");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingShieldExpires(GameTestHelper test) {
+        var target = new MeleeTarget(test, floor(test));
+        var listener = attacker(test, target, 2.1);
+        queueShield(listener, target);
+        test.runAfterDelay(3, () -> {
+            try (target; listener) {
+                new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+                test.assertTrue(listener.handCorrection != null && !listener.player.isUsingItem() && target.interactions == 0,
+                        "过期的物品预测应撤销，不能被后续转向触发");
+                test.succeed();
+            }
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void releaseBeforeTurn(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            queueShield(listener, target);
+            new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN).handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 2 && !listener.player.isUsingItem(), "松键应撤销待举盾操作，不应丢失先前的实体交互");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingItemChecksSlot(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var inventory = player.getInventory();
+            inventory.selected = 2;
+            inventory.setItem(2, Items.SHIELD.getDefaultInstance());
+            inventory.setItem(3, Items.SHIELD.getDefaultInstance());
+            target.mainResult = InteractionResult.PASS;
+            useEntity(listener, target, InteractionHand.MAIN_HAND);
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 90, 0).handle(listener);
+            inventory.selected = 3;
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            var slot = listener.handCorrection;
+            test.assertTrue(!player.isUsingItem() && slot != null && slot.getSlot() == 2, "切换到同种物品后应取消并同步原槽位");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingBucketKeepsClickEye(GameTestHelper test) {
+        for (var hand : InteractionHand.values()) {
+            checkPendingBucket(test, hand, false, 0);
+            checkPendingBucket(test, hand, false, 0.08);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingBucketLosesTarget(GameTestHelper test) {
+        for (var hand : InteractionHand.values()) {
+            checkPendingBucket(test, hand, true, 0);
+            checkPendingBucket(test, hand, true, 0.08);
+        }
+        test.succeed();
+    }
+
+    private static void checkPendingBucket(GameTestHelper test, InteractionHand hand, boolean remove, double moveZ) {
+        var ground = floor(test);
+        var level = test.getLevel();
+        var clicked = ground.offset(-2, 2, 0);
+        var adjacent = clicked.south();
+        level.setBlockAndUpdate(clicked, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(adjacent, Blocks.STONE.defaultBlockState());
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            target.mainResult = target.offResult = InteractionResult.PASS;
+            player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+            useEntity(listener, target, InteractionHand.MAIN_HAND);
+            if (hand == InteractionHand.OFF_HAND) useEntity(listener, target, hand);
+            new ServerboundUseItemPacket(hand, 1, 90, 0).handle(listener);
+            test.assertTrue(target.interactions == 0 && level.getFluidState(clicked.east()).isEmpty(), "实体待判时不得先放水");
+            if (remove) level.removeBlock(clicked, false);
+            var step = player.position().add(0, 0, moveZ);
+            if (moveZ == 0) new ServerboundMovePlayerPacket.Rot(89, 0, false).handle(listener);
+            else new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 89, 0, false).handle(listener);
+            int expected = hand == InteractionHand.MAIN_HAND ? 1 : 2;
+            test.assertTrue(target.interactions == expected && target.lastHand == hand, "物品应等待同手实体交互返回 PASS");
+            test.assertTrue(player.position().distanceToSqr(step) < 1e-10 && player.getYRot() == 89 && player.yRotO == 89,
+                    "物品补判不能覆盖已接受的移动和转向");
+            test.assertTrue(Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE).getBlockPos().equals(adjacent)
+                    && level.getFluidState(adjacent.east()).isEmpty(), "移动后视线应指向邻块，但不能改在邻块放水");
+            test.assertTrue(level.getFluidState(clicked.east()).isSource() != remove, "应从点击时眼位复核水桶目标：" + hand);
+            if (remove) {
+                var slot = listener.handCorrection;
+                int original = hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : Inventory.SLOT_OFFHAND;
+                test.assertTrue(slot != null && slot.getSlot() == original && slot.getItem().is(Items.WATER_BUCKET)
+                        && player.getItemInHand(hand).is(Items.WATER_BUCKET), "原目标消失时应撤销水桶预测：" + hand);
+            }
+        } finally {
+            level.setBlockAndUpdate(clicked.east(), Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingThrowKeepsClickRotation(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var hand = InteractionHand.MAIN_HAND;
+            target.mainResult = InteractionResult.PASS;
+            player.setItemInHand(hand, Items.SNOWBALL.getDefaultInstance());
+            useEntity(listener, target, hand);
+            new ServerboundUseItemPacket(hand, 1, 0, -30).handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            var shots = test.getLevel().getEntitiesOfClass(Snowball.class, player.getBoundingBox().inflate(1), ball -> ball.getOwner() == player);
+            test.assertTrue(target.interactions == 1 && shots.size() == 1, "普通交互 PASS 后应只投掷一次");
+            var velocity = shots.getFirst().getDeltaMovement();
+            shots.getFirst().discard();
+            test.assertTrue(velocity.z > 1 && velocity.y > 0.5, "投掷方向应来自物品包，而非后到的转向：" + velocity);
+            test.assertTrue(player.getYRot() == 90 && player.getXRot() == 0, "投掷后应保留移动包朝向");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingItemKeepsProjectedRay(GameTestHelper test) {
+        var ground = floor(test);
+        var ceiling = ground.offset(2, 4, 0);
+        var level = test.getLevel();
+        for (boolean remove : List.of(true, false)) {
+            try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 2.1)) {
+                var player = listener.player;
+                var hand = InteractionHand.OFF_HAND;
+                player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+                target.mainResult = target.offResult = InteractionResult.PASS;
+                level.setBlockAndUpdate(ceiling, Blocks.STONE.defaultBlockState());
+                useBothHands(listener, target);
+                var ray = new InteractionRay(player.getEyePosition(), new Vec3(0, 1, 0));
+                new InteractionRay.Input(true, 1, ray).remember(player);
+                new ServerboundUseItemPacket(hand, 1, 90, 0).handle(listener);
+                test.assertTrue(level.getFluidState(ceiling.below()).isEmpty(), "收到物品包时不能越过待判的实体交互放水");
+                if (remove) level.removeBlock(ceiling, false);
+                new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+                test.assertTrue(target.interactions == 2 && level.getFluidState(ceiling.below()).isSource() != remove,
+                        "两手 PASS 后应按原补充射线复核放水目标");
+                if (remove) {
+                    var slot = listener.handCorrection;
+                    test.assertTrue(slot != null && slot.getSlot() == Inventory.SLOT_OFFHAND && slot.getItem().is(Items.WATER_BUCKET),
+                            "等待期间目标消失后未同步副手水桶");
+                }
+            }
+        }
+        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)

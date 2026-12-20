@@ -62,15 +62,18 @@ public record InteractionRay(Vec3 origin, Vec3 direction) {
         var pending = body.aim;
         body.aim = null;
         var input = pending.input;
-        if (input.item != item || input.key != key || player.server.getTickCount() - pending.tick > 1
-                || !PlayerBody.active(player) || CinematicServer.locked(player)) return null;
+        if (input.item != item || input.key != key || player.server.getTickCount() - pending.tick > 1) return null;
         var ray = input.ray;
+        return ray.validFor(player) ? new InteractionRay(ray.origin, ray.direction.normalize()) : null;
+    }
+
+    boolean validFor(ServerPlayer player) {
+        if (!PlayerBody.active(player) || CinematicServer.locked(player)) return false;
         var eye = player.getEyePosition();
-        if (!(Math.abs(ray.direction.lengthSqr() - 1) < 1e-5) || !ray.origin.closerThan(eye, PlayerBody.REACH)) return null;
+        if (!(Math.abs(direction.lengthSqr() - 1) < 1e-5) || !origin.closerThan(eye, PlayerBody.REACH)) return false;
         // 允许头部插值和客户端姿态差异，但不能把射线起点直接指定到远处目标内部。
         var bodyBounds = player.getBoundingBox().minmax(PlayerContacts.searchBox(player));
-        if (!bodyBounds.inflate(player.getScale()).contains(ray.origin) || !PlayerContacts.unobstructed(player, eye, ray.origin)) return null;
-        return new InteractionRay(ray.origin, ray.direction.normalize());
+        return bodyBounds.inflate(player.getScale()).contains(origin) && PlayerContacts.unobstructed(player, eye, origin);
     }
 
     public Vec3 end(double reach) { return origin.add(direction.scale(reach)); }

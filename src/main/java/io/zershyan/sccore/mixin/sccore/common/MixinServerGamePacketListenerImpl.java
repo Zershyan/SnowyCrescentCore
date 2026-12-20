@@ -7,14 +7,12 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
-import io.zershyan.sccore.features.hitbox.InteractionRay;
 import io.zershyan.sccore.features.hitbox.MeleeInput;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
 import io.zershyan.sccore.features.hitbox.PlayerContacts;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import io.zershyan.sccore.util.mixin.sccore.common.IMixinServerGamePacketListenerImpl;
-import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -26,8 +24,8 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.RelativeMovement;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -73,12 +71,22 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
         return blocked || PlayerBody.active(player) && !PlayerContacts.overlaps(player, new Vec3(x, y, z), before).isEmpty();
     }
 
+    @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ServerPlayer;move(Lnet/minecraft/world/entity/MoverType;Lnet/minecraft/world/phys/Vec3;)V"))
+    private void sccore$trackMove(ServerPlayer actor, MoverType type, Vec3 delta, Operation<Void> original,
+                                  @Share("entityContact") LocalBooleanRef contact) {
+        if (delta.lengthSqr() == 0 || !PlayerBody.active(actor)) {
+            original.call(actor, type, delta);
+            return;
+        }
+        contact.set(PlayerContacts.trackMove(actor, () -> original.call(actor, type, delta)));
+    }
+
     @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE", ordinal = 1,
             target = "Lnet/minecraft/server/level/ServerPlayer;absMoveTo(DDDFF)V"))
     private void sccore$applyAcceptedMove(ServerPlayer actor, double x, double y, double z, float yaw, float pitch,
-                                          Operation<Void> original, @Local AABB before) {
-        if (actor.distanceToSqr(x, y, z) <= 1e-7 || !PlayerBody.active(actor)
-                || !PlayerContacts.stoppedByEntity(actor, before, new Vec3(x, y, z))) {
+                                          Operation<Void> original, @Share("entityContact") LocalBooleanRef contact) {
+        if (!contact.get() || actor.distanceToSqr(x, y, z) == 0) {
             original.call(actor, x, y, z, yaw, pitch);
             return;
         }
@@ -131,6 +139,9 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
 
     @Inject(method = "handlePlayerAction", at = @At("HEAD"), cancellable = true)
     private void sccore$blockActions(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
+        if (player.server.isSameThread() && packet.getAction() == ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM) {
+            MeleeInput.releaseItem(player);
+        }
         sccore$acknowledgeLocked(packet.getSequence(), ci);
     }
 
@@ -153,18 +164,8 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
                                              InteractionHand hand, Operation<InteractionResult> original,
                                              @Local(argsOnly = true) ServerboundUseItemPacket packet,
                                              @Share("itemRay") LocalBooleanRef expected) {
-        if (!expected.get()) return original.call(mode, actor, level, stack, hand);
-        var ray = InteractionRay.take(actor, true, packet.getSequence());
-        var inventory = actor.getInventory();
-        int slot = hand == InteractionHand.MAIN_HAND ? inventory.selected : Inventory.SLOT_OFFHAND;
-        var result = ray == null ? InteractionResult.FAIL
-                : ray.useItem(actor, () -> original.call(mode, actor, level, stack, hand), null);
-        // 射线有效时目标也可能消失，原版不会同步未变化的手持物品。
-        if (!result.consumesAction()) {
-            actor.connection.send(new ClientboundContainerSetSlotPacket(ClientboundContainerSetSlotPacket.PLAYER_INVENTORY,
-                    0, slot, inventory.getItem(slot)));
-        }
-        return result;
+        return MeleeInput.useItem(actor, hand, packet.getSequence(), expected.get(),
+                () -> original.call(mode, actor, level, stack, hand));
     }
 
     @Inject(method = "handleUseItemOn", at = @At("HEAD"), cancellable = true)
@@ -176,7 +177,7 @@ public abstract class MixinServerGamePacketListenerImpl implements IMixinServerG
     private void sccore$unlockForExternalTeleport(double x, double y, double z, float yaw, float pitch,
                                                   Set<RelativeMovement> relative, CallbackInfo ci) {
         if (sccore$syncingEntityContact) return;
-        player.removeData(SCCAttachments.BODY);
+        PlayerBody.onTeleport(player);
         AnimationMovementHandler.interrupt(player);
         CinematicServer.externalTeleport(player);
     }
