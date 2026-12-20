@@ -1,6 +1,6 @@
 package io.zershyan.sccore.features.hitbox;
 
-import net.minecraft.core.Direction;
+import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
@@ -55,44 +55,34 @@ public final class PlayerContacts {
         return result;
     }
 
-    public static AABB sweepArea(BodyShape body, Vec3 start, Vec3 delta, float step) {
-        return body.bounds().move(start).expandTowards(delta).expandTowards(0, step, 0);
-    }
-
-    public static List<VoxelShape> obstacles(BodyShape body, List<VoxelShape> entities) {
+    public static List<VoxelShape> obstacles(Player player, BodyShape body, List<VoxelShape> entities) {
+        var snapshot = player.getData(SCCAttachments.BODY);
+        var sweep = snapshot.sweep;
+        snapshot.sweep = null;
         if (entities.isEmpty()) return entities;
         var result = new ArrayList<VoxelShape>(entities.size());
         for (var entity : entities) {
-            entity.forAllBoxes((x1, y1, z1, x2, y2, z2) -> result.add(new EntityObstacle(body, new AABB(x1, y1, z1, x2, y2, z2))));
+            entity.forAllBoxes((x1, y1, z1, x2, y2, z2) -> result.add(new EntityObstacle(body, new AABB(x1, y1, z1, x2, y2, z2), sweep)));
         }
         return result;
     }
 
-    public static boolean stoppedByEntity(Player player, AABB before, Vec3 target) {
-        var start = before.getBottomCenter();
-        var delta = target.subtract(start);
-        var body = PlayerBody.shape(player);
-        var area = sweepArea(body, start, delta, player.maxUpStep());
-        var entities = obstacles(body, player.level().getEntityCollisions(player, area));
-        if (entities.isEmpty()) return false;
-
-        // 与原版一致，先 Y 再水平长轴。用实际位移推进，避免把后续滑出或方块限位算成实体截停。
-        var moved = player.position().subtract(start);
-        if (stoppedOn(Direction.Axis.Y, before, delta, moved, entities)) return true;
-        var horizontal = before.move(0, moved.y, 0);
-        boolean zFirst = Math.abs(delta.z) > Math.abs(delta.x);
-        var first = zFirst ? Direction.Axis.Z : Direction.Axis.X;
-        var second = zFirst ? Direction.Axis.X : Direction.Axis.Z;
-        return stoppedOn(first, horizontal, delta, moved, entities)
-                || stoppedOn(second, horizontal.move(Vec3.ZERO.with(first, moved.get(first))), delta, moved, entities);
+    public static boolean trackMove(ServerPlayer player, Runnable move) {
+        var body = player.getData(SCCAttachments.BODY);
+        var previous = body.sweep;
+        var sweep = new EntityObstacle.Sweep();
+        body.sweep = sweep;
+        try {
+            move.run();
+            return sweep.stopped;
+        } finally {
+            body.sweep = previous;
+        }
     }
 
-    private static boolean stoppedOn(Direction.Axis axis, AABB before, Vec3 delta, Vec3 moved, List<VoxelShape> entities) {
-        double requested = delta.get(axis);
-        double actual = moved.get(axis);
-        if (Math.abs(requested - actual) < 1e-7) return false;
-        double limit = Shapes.collide(axis, before, entities, requested);
-        return limit != requested && Math.abs(limit - actual) < 1e-7;
+    public static void finishMove(List<VoxelShape> shapes, Vec3 allowed) {
+        // collectColliders 将实体障碍排在方块之前，它们共享本次移动的轴限位。
+        if (!shapes.isEmpty() && shapes.getFirst() instanceof EntityObstacle obstacle) obstacle.select(allowed);
     }
 
     public static List<VoxelShape> overlaps(Player player, Vec3 target, @Nullable AABB before) {

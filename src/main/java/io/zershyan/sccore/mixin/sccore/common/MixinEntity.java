@@ -1,5 +1,6 @@
 package io.zershyan.sccore.mixin.sccore.common;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
@@ -28,7 +29,13 @@ public abstract class MixinEntity {
             return original.call(level, entity, area);
         }
         var body = PlayerBody.shape(player);
-        var search = PlayerContacts.sweepArea(body, player.position(), delta, player.maxUpStep());
-        return PlayerContacts.obstacles(body, original.call(level, player, search));
+        var search = body.bounds().move(player.position()).expandTowards(delta).expandTowards(0, player.maxUpStep(), 0);
+        return PlayerContacts.obstacles(player, body, original.call(level, player, search));
+    }
+
+    @ModifyReturnValue(method = "collideWithShapes", at = @At("RETURN"))
+    private static Vec3 sccore$finishMove(Vec3 allowed, Vec3 delta, AABB before, List<VoxelShape> shapes) {
+        PlayerContacts.finishMove(shapes, allowed);
+        return allowed;
     }
 }
