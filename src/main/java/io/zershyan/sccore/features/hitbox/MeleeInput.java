@@ -70,17 +70,44 @@ public final class MeleeInput {
         }
     }
 
-    private record ItemUse(Click click, int originalSlot, @Nullable InteractionRay ray) implements Pending {
+    private record ItemUse(Click click, int originalSlot, Vec3 eye, float yaw, float pitch, @Nullable InteractionRay projected) implements Pending {
+        ItemUse(ServerPlayer player, Click click, int slot, @Nullable InteractionRay projected) {
+            // 原版此时已应用物品包的转角，后到的移动包只负责复核实体交互。
+            this(click, slot, player.getEyePosition(), player.getYRot(), player.getXRot(), projected);
+        }
+
         @Override
         public boolean pass(ServerPlayer player) {
+            var ray = projected;
+            // 眼位未变时直接沿用原版拾取；移动后从点击眼位出发，再复核当前距离和遮挡。
+            if (ray == null && !eye.equals(player.getEyePosition())) {
+                ray = new InteractionRay(eye, player.calculateViewVector(pitch, yaw).normalize());
+            }
             if (click.resolve(player) == null || originalSlot != slot(player, click.hand) || ray != null && !ray.validFor(player)) {
                 correctHand(player, originalSlot);
                 return false;
             }
-            var result = applyItem(player, originalSlot, ray, () -> player.gameMode.useItem(player, player.serverLevel(),
-                    player.getItemInHand(click.hand), click.hand));
+            var result = usePredictedItem(player, originalSlot, ray, () -> use(player));
             if (result.shouldSwing()) player.swing(click.hand, true);
             return !result.consumesAction();
+        }
+
+        private InteractionResult use(ServerPlayer player) {
+            // 投掷物直接读取玩家转角，不经过物品拾取射线。
+            var body = player.getExistingDataOrNull(SCCAttachments.BODY);
+            float currentYaw = player.getYRot();
+            float currentPitch = player.getXRot();
+            player.setYRot(yaw);
+            player.setXRot(pitch);
+            try {
+                return player.gameMode.useItem(player, player.serverLevel(), player.getItemInHand(click.hand), click.hand);
+            } finally {
+                // 物品本身可能传送玩家或改变朝向。
+                if (player.getExistingDataOrNull(SCCAttachments.BODY) == body) {
+                    if (player.getYRot() == yaw) player.setYRot(currentYaw);
+                    if (player.getXRot() == pitch) player.setXRot(currentPitch);
+                }
+            }
         }
     }
 
@@ -220,10 +247,10 @@ public final class MeleeInput {
             return InteractionResult.FAIL;
         }
         if (sequence != null && sequence.pending != null) {
-            sequence.pending.add(new ItemUse(sequence.click, slot, ray));
+            sequence.pending.add(new ItemUse(player, sequence.click, slot, ray));
             return InteractionResult.PASS;
         }
-        var result = applyItem(player, slot, ray, original);
+        var result = ray == null ? original.get() : usePredictedItem(player, slot, ray, original);
         if (sequence != null) sequence.stopped = result.consumesAction();
         return result;
     }
@@ -233,10 +260,9 @@ public final class MeleeInput {
         return sequence;
     }
 
-    private static InteractionResult applyItem(ServerPlayer player, int slot, @Nullable InteractionRay ray,
-                                               Supplier<InteractionResult> original) {
-        if (ray == null) return original.get();
-        var result = ray.useItem(player, original, null);
+    private static InteractionResult usePredictedItem(ServerPlayer player, int slot, @Nullable InteractionRay ray,
+                                                      Supplier<InteractionResult> original) {
+        var result = ray == null ? original.get() : ray.useItem(player, original, null);
         if (!result.consumesAction()) correctHand(player, slot);
         return result;
     }
