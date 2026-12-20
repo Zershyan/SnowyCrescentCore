@@ -1,5 +1,7 @@
 package io.zershyan.sccore.handler.client;
 
+import io.zershyan.sccore.features.animation.client.FirstPersonAim;
+import io.zershyan.sccore.features.animation.client.HeadLook;
 import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
 import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
 import io.zershyan.sccore.features.cinematics.client.CinematicController;
@@ -22,6 +24,7 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4fc;
 
 public final class FirstPersonHandler {
     public record View(Vec3 position, float yaw, float pitch, float roll) {}
@@ -40,13 +43,14 @@ public final class FirstPersonHandler {
 
     public static void doRegister(IEventBus gameBus) {
         gameBus.addListener(FirstPersonHandler::toggle);
+        gameBus.addListener(EventPriority.HIGHEST, HeadLook::camera);
         gameBus.addListener((RenderFrameEvent.Pre event) -> clearFrame());
         gameBus.addListener(EventPriority.HIGHEST, (RenderHandEvent event) -> {
             if (handsDrawn) event.setCanceled(true);
         });
         gameBus.addListener(FirstPersonHandler::render);
-        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> reset());
-        gameBus.addListener((ClientPlayerNetworkEvent.Clone event) -> reset());
+        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> disconnect());
+        gameBus.addListener((ClientPlayerNetworkEvent.Clone event) -> disconnect());
     }
 
     private static void toggle(ClientTickEvent.Post event) {
@@ -65,8 +69,14 @@ public final class FirstPersonHandler {
     }
 
     public static void clearFrame() {
+        FirstPersonAim.clear();
         pending = null;
         handsDrawn = false;
+    }
+
+    private static void disconnect() {
+        HeadLook.reset();
+        reset();
     }
 
     private static void reset() {
@@ -100,6 +110,12 @@ public final class FirstPersonHandler {
         float frameTicks = minecraft.isPaused() || sourcePass ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
         pending = renderer.prepare(player, camera, partial, frameTicks, sourcePass);
         return pending;
+    }
+
+    public static void captureAim(Camera camera, Matrix4fc projection, Matrix4fc view) {
+        if (pending != null && pending.position().equals(camera.getPosition()) && !CinematicClientHandler.controlsCamera()) {
+            FirstPersonAim.capture(camera, projection, view);
+        }
     }
 
     private static void render(RenderLevelStageEvent event) {

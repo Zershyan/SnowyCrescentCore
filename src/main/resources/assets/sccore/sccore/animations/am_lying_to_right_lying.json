@@ -4,6 +4,14 @@
   "description": "fix in 1.20.1 from CreatorGalaxy",
   "duration": 6,
   "joints": {
+    "head": {
+      "pitch": [[1,0],[3,5,"quad_in_out"],[6,0,"quad_in_out"]],
+      "pitch_min": [[1,-10],[6,-20,"quad_in_out"]],
+      "pitch_max": [[1,35],[6,25,"quad_in_out"]],
+      "yaw": [[1,0],[3,8,"quad_in_out"],[6,0,"quad_in_out"]],
+      "yaw_min": [[1,-45],[6,-35,"quad_in_out"]],
+      "yaw_max": [[1,45],[6,10,"quad_in_out"]]
+    },
     "root": {
       "yaw": [[0,0],[1,0,"quad_in_out"],[6,-4.621714,"quad_in_out"]],
       "roll": [[0,0],[1,0,"quad_in_out"],[6,-89.888684,"quad_in_out"]],

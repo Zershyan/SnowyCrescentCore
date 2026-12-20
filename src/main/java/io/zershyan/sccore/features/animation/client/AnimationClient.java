@@ -36,6 +36,7 @@ public final class AnimationClient {
         var pose = new AnimationPose();
         pose.sampleLayers(clips, synced, local, player.level().getGameTime(), partial);
         if (cinematic) CinematicMotionHandler.blend(player, partial, pose);
+        pose.look(player, partial);
         return pose.isEmpty() ? null : pose;
     }
 }

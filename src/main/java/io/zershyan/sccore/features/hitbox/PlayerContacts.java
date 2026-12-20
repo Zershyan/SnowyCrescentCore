@@ -4,6 +4,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
@@ -124,9 +125,22 @@ public final class PlayerContacts {
         return result;
     }
 
+    static boolean picks(ServerPlayer attacker, Player target, InteractionRay ray) {
+        double reach = attacker.entityInteractionRange();
+        var start = ray.origin();
+        var end = ray.end(reach);
+        var hit = ProjectileUtil.getEntityHitResult(attacker, start, end, new AABB(start, end).inflate(1),
+                entity -> !entity.isSpectator() && entity.isPickable(), reach * reach);
+        return hit != null && hit.getEntity() == target && visible(attacker, start, hit.getLocation())
+                && visible(attacker, attacker.getEyePosition(), hit.getLocation());
+    }
+
     static @Nullable Vec3 aimedPoint(ServerPlayer attacker, Player target, Vec3 start) {
-        var end = start.add(attacker.getLookAngle().scale(attacker.entityInteractionRange()));
-        return PlayerBody.shape(target).clip(target.position(), start, end);
+        return aimedPoint(attacker, target, new InteractionRay(start, attacker.getLookAngle()));
+    }
+
+    private static @Nullable Vec3 aimedPoint(ServerPlayer attacker, Player target, InteractionRay ray) {
+        return PlayerBody.shape(target).clip(target.position(), ray.origin(), ray.end(attacker.entityInteractionRange()));
     }
 
     static boolean canInteractAt(ServerPlayer player, Player target, Vec3 localPoint) {
@@ -136,18 +150,26 @@ public final class PlayerContacts {
     }
 
     public static boolean canAttack(ServerPlayer attacker, Player target) {
-        return canAim(attacker, target, MeleeInput.attackOrigin(attacker, target, attacker.getEyePosition()));
+        return canAim(attacker, target, MeleeInput.attackRay(attacker, target, attacker.getEyePosition()));
     }
 
     static boolean canAim(ServerPlayer attacker, Player target, Vec3 start) {
+        return canAim(attacker, target, new InteractionRay(start, attacker.getLookAngle()));
+    }
+
+    private static boolean canAim(ServerPlayer attacker, Player target, InteractionRay ray) {
         var eye = attacker.getEyePosition();
-        var point = aimedPoint(attacker, target, start);
+        var start = ray.origin();
+        var point = aimedPoint(attacker, target, ray);
         // 同包转向和移动时，射线从点击时的眼位出发；移动后也必须仍在范围内且无遮挡。
         return point != null && visible(attacker, start, point) && (start.equals(eye) || visible(attacker, eye, point));
     }
 
     private static boolean visible(ServerPlayer attacker, Vec3 start, Vec3 point) {
-        if (!point.closerThan(start, attacker.entityInteractionRange())) return false;
+        return point.closerThan(start, attacker.entityInteractionRange()) && unobstructed(attacker, start, point);
+    }
+
+    static boolean unobstructed(ServerPlayer attacker, Vec3 start, Vec3 point) {
         var obstruction = attacker.level().clip(new ClipContext(start, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, attacker));
         return obstruction.getType() == HitResult.Type.MISS;
     }

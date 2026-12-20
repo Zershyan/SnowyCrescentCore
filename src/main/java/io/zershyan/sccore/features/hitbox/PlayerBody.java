@@ -21,6 +21,7 @@ public final class PlayerBody {
     static final double REACH = 4;
     private static Function<Player, Sample> client = player -> vanilla(player, REST, false);
     final MeleeInput melee = new MeleeInput();
+    @Nullable InteractionRay.Pending aim;
     private @Nullable Level level;
     private @Nullable BodyShape current;
     private @Nullable AnimationLayers layers;
@@ -48,6 +49,7 @@ public final class PlayerBody {
             if (layers != null && !layers.entries().isEmpty()) {
                 var animation = new AnimationPose();
                 animation.sampleLayers(AnimationMovementHandler.clips(server), layers, AnimationLayers.EMPTY, player.level().getGameTime(), 0);
+                animation.look(player, 1);
                 pose = animation;
             }
             var ysm = SCCCompatFactory.YSM.body(server, pose);

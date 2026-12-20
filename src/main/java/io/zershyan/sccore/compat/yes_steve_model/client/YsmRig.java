@@ -8,6 +8,7 @@ import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.pose.JointPose;
 import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
+import io.zershyan.sccore.features.animation.AnimationPose;
 import net.minecraft.client.player.AbstractClientPlayer;
 
 import java.util.Collections;
@@ -43,10 +44,11 @@ public final class YsmRig {
     public static void prepare(PlayerAnimatableCapability owner) {
         var model = owner.getLoadedGeoModel();
         if (model == null) return;
-        YsmFirstPerson.prepared(owner, model);
-        var pose = RenderSystem.isOnRenderThread() && owner.getEntity() instanceof AbstractClientPlayer player
-                ? PlayerPoseApi.sample(player, SCCoreApi.clientGetPartialTick()).orElse(null) : null;
-        if (pose == null) {
+        var pose = YsmFirstPerson.prepared(owner, model);
+        if (pose == null && RenderSystem.isOnRenderThread() && owner.getEntity() instanceof AbstractClientPlayer player) {
+            pose = PlayerPoseApi.sample(player, SCCoreApi.clientGetPartialTick()).orElse(null);
+        }
+        if (pose == null || pose instanceof AnimationPose animation && animation.isEmpty()) {
             MODELS.remove(model);
             return;
         }

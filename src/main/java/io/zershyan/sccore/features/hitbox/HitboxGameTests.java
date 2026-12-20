@@ -5,6 +5,7 @@ import io.zershyan.sccore.SCCore;
 import io.zershyan.sccore.api.SCCoreApi;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.events.RegisterAnimationMovementsEvent;
+import io.zershyan.sccore.features.animation.AnimationPose;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
@@ -16,11 +17,13 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,23 +33,32 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.*;
@@ -58,11 +70,18 @@ public final class HitboxGameTests {
     private static final ResourceLocation SHIFT = SCCore.id("gametest/through_wall");
     private static final ResourceLocation OUTSIDE = SCCore.id("gametest/outside_body");
     private static final ResourceLocation DASH = SCCore.id("gametest/arm_dash");
+    private static final ResourceLocation LOOK = SCCore.id("gametest/limited_head");
+    private static final ResourceLocation RIGHT = SCCore.id("gametest/right_half_turn");
+    private static final ResourceLocation LEFT = SCCore.id("gametest/left_half_turn");
 
     public static void registerPoses(RegisterAnimationMovementsEvent event) {
         event.registerPose(ARM, AnimationClip.builder(10).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0).build());
         event.registerPose(SHIFT, AnimationClip.builder(10).key(ROOT, Z, 0, -48).build());
         event.registerPose(OUTSIDE, AnimationClip.builder(10).key(ROOT, Z, 0, -96).build());
+        event.registerPose(LOOK, AnimationClip.builder(10).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 15)
+                .key(HEAD, YAW, 0, -10).key(HEAD, YAW_MAX, 0, 30).build());
+        event.registerPose(RIGHT, AnimationClip.builder(10).key(HEAD, YAW, 0, 10).key(HEAD, YAW_MAX, 0, 180).build());
+        event.registerPose(LEFT, AnimationClip.builder(10).key(HEAD, YAW, 0, 10).key(HEAD, YAW_MIN, 0, -180).build());
         event.register(DASH, AnimationClip.builder(2).key(LEFT_ARM, PITCH, 0, -90).key(LEFT_ARM, ROLL, 0, 0)
                 .movement(AnimationClip.MovementChannel.Z, 0, 0).movement(AnimationClip.MovementChannel.Z, 1, 4).build());
     }
@@ -175,6 +194,7 @@ public final class HitboxGameTests {
     // FakePlayer 默认吞掉移动和传送确认包；只替换出站网络，入站走完整原版处理。
     private static final class MovementListener extends ServerGamePacketListenerImpl implements AutoCloseable {
         private @Nullable ClientboundPlayerPositionPacket correction;
+        private @Nullable ClientboundContainerSetSlotPacket handCorrection;
 
         MovementListener(ServerPlayer player) {
             super(player.server, new Connection(PacketFlow.SERVERBOUND), player, CommonListenerCookie.createInitial(player.getGameProfile(), false));
@@ -184,6 +204,8 @@ public final class HitboxGameTests {
         @Override
         public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
             if (packet instanceof ClientboundPlayerPositionPacket position) correction = position;
+            if (packet instanceof ClientboundContainerSetSlotPacket slot
+                    && slot.getContainerId() == ClientboundContainerSetSlotPacket.PLAYER_INVENTORY) handCorrection = slot;
         }
 
         void moveTo(Vec3 target) {
@@ -211,6 +233,122 @@ public final class HitboxGameTests {
         public void close() {
             player.serverLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
         }
+    }
+
+    private static Vec3 placeOnPath(GameTestHelper test, ServerPlayer player) {
+        var ground = floor(test);
+        test.getLevel().setBlockAndUpdate(ground, Blocks.DIRT_PATH.defaultBlockState());
+        test.getLevel().setBlockAndUpdate(ground.south(), Blocks.GRASS_BLOCK.defaultBlockState());
+        var start = place(player, ground).subtract(0, 1.0 / 16, 0);
+        player.setPos(start);
+        player.setOnGround(true);
+        // 前脚已越过原版框，但还没有抬过草方块顶面。
+        player.yBodyRot = player.yHeadRot = 30;
+        player.walkAnimation.setSpeed(0.2f);
+        return start;
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void idleAtPathEdge(GameTestHelper test) {
+        var player = actor(test);
+        var edge = placeOnPath(test, player).add(0, 0, 3.0 / 16);
+        var grass = new AABB(BlockPos.containing(edge).south());
+        try (var listener = new MovementListener(player)) {
+            listener.moveTo(edge);
+            test.assertTrue(listener.correction == null && player.position().distanceToSqr(edge) < 1e-10, "无法到达草径边缘：" + player.position());
+            test.assertTrue(!player.getBoundingBox().intersects(grass), "原版框不应进入草方块");
+            for (float speed : new float[]{0.2f, 0, 0.2f, 0}) {
+                player.walkAnimation.setSpeed(speed);
+                var frame = PlayerBody.vanilla(player, PlayerBody.REST, false);
+                PlayerBody.render(player, frame);
+                test.assertTrue(PlayerContacts.touches(player, grass) == (speed > 0), "前脚应随步态进出草方块：" + speed);
+                player.move(MoverType.SELF, new Vec3(0, -0.08, 0));
+                listener.moveTo(edge);
+                test.assertTrue(player.onGround() && listener.correction == null && player.position().distanceToSqr(edge) < 1e-10,
+                        "原地切换步态不应移动玩家或触发位置修正");
+                test.assertTrue(PlayerContacts.searchBox(player).equals(frame.shape().bounds().move(edge)), "地面不应推移模型");
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void walkFromPathToGrass(GameTestHelper test) {
+        var player = actor(test);
+        var start = placeOnPath(test, player);
+        for (int i = 1; i <= 32; i++) {
+            int direction = i <= 16 ? 1 : -1;
+            player.move(MoverType.SELF, new Vec3(0, -0.08, direction / 16.0));
+            double expected = start.z + Math.min(i, 32 - i) / 16.0;
+            test.assertTrue(Math.abs(player.getZ() - expected) < 1e-6, "草径往返卡脚：第 " + i + " 步，位移 " + (player.getZ() - start.z));
+            if (i == 16) test.assertTrue(player.onGround() && Math.abs(player.getY() - start.y - 1.0 / 16) < 1e-6, "未踏上草方块");
+        }
+        test.assertTrue(player.onGround() && player.position().distanceToSqr(start) < 1e-10, "未落回草径");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void sprintFromPathToGrass(GameTestHelper test) {
+        var player = actor(test);
+        var start = placeOnPath(test, player).subtract(0, 0, 0.125);
+        player.setPos(start);
+        player.setSprinting(true);
+        var stride = new Vec3(0, -0.08, 0.28);
+        for (int i = 1; i <= 4; i++) {
+            player.setDeltaMovement(stride);
+            player.move(MoverType.SELF, stride);
+            test.assertTrue(!player.horizontalCollision, "草径上坡误判横向碰撞：第 " + i + " 步");
+            test.assertTrue(player.isSprinting(), "草径上坡中断疾跑：第 " + i + " 步");
+            test.assertTrue(player.getDeltaMovement().z == stride.z, "草径上坡丢失前进速度：第 " + i + " 步");
+            test.assertTrue(Math.abs(player.getZ() - start.z - i * stride.z) < 1e-6, "疾跑过草径时位移被截断");
+        }
+        test.assertTrue(player.onGround() && Math.abs(player.getY() - start.y - 1.0 / 16) < 1e-6, "疾跑应平稳踏上草方块");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void jumpLandsOnFeet(GameTestHelper test) {
+        var player = actor(test);
+        var start = place(player, floor(test));
+        player.setOnGround(true);
+        player.walkAnimation.setSpeed(0.12f);
+        var frame = PlayerBody.vanilla(player, PlayerBody.REST, false);
+        test.assertTrue(frame.shape().bounds().minY < 0, "落地步态的脚尖应低于原版框");
+        player.setDeltaMovement(0, 0.42, 0);
+        player.travel(Vec3.ZERO);
+        test.assertTrue(!player.onGround() && player.getY() > start.y, "玩家未起跳");
+        for (int i = 0; i < 20 && !player.onGround(); i++) {
+            PlayerBody.render(player, frame);
+            player.travel(Vec3.ZERO);
+        }
+        test.assertTrue(player.onGround() && player.position().distanceToSqr(start) < 1e-10, "脚尖导致提前落地：" + player.position());
+        PlayerBody.render(player, frame);
+        test.assertTrue(PlayerContacts.searchBox(player).equals(frame.shape().bounds().move(start)), "落地后模型不应被向上推移");
+        player.travel(Vec3.ZERO);
+        test.assertTrue(player.onGround() && player.position().distanceToSqr(start) < 1e-10, "落地后不应二次下沉或弹起");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void walkThroughOpenDoor(GameTestHelper test) {
+        var level = test.getLevel();
+        var ground = floor(test);
+        var lower = ground.offset(0, 1, 2);
+        var door = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.SOUTH).setValue(DoorBlock.OPEN, true);
+        level.setBlockAndUpdate(lower, door);
+        level.setBlockAndUpdate(lower.above(), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        var player = actor(test);
+        var start = place(player, ground);
+        player.setOnGround(true);
+        for (int direction : new int[]{1, -1}) {
+            player.move(MoverType.SELF, new Vec3(0, -0.08, direction * 3));
+            var end = direction == 1 ? start.add(0, 0, 3) : start;
+            test.assertTrue(player.position().distanceToSqr(end) < 1e-10, "肩臂卡在打开的门扇：" + player.position());
+        }
+        ((DoorBlock) Blocks.OAK_DOOR).setOpen(player, level, level.getBlockState(lower), lower, false);
+        player.move(MoverType.SELF, new Vec3(0, -0.08, 3));
+        test.assertTrue(Math.abs(player.getBoundingBox().maxZ - lower.getZ()) < 1e-6, "关门后应停在门扇表面");
+        test.succeed();
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
@@ -357,6 +495,47 @@ public final class HitboxGameTests {
             test.succeed();
         } finally {
             test.getLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void limitedHead(GameTestHelper test) {
+        var player = actor(test);
+        place(player, floor(test));
+        player.setXRot(60);
+        player.yBodyRot = 179;
+        player.yHeadRot = -179;
+        SCCoreApi.animations(player).play(LOOK, LOOK, 10);
+        assertHead(test, player, 20, -8);
+        test.assertTrue(player.getXRot() == 60 && player.yHeadRot == -179, "采样碰撞箱不应改写玩家角度");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void halfTurnHead(GameTestHelper test) {
+        var ground = floor(test);
+        for (int sign : new int[]{1, -1}) {
+            var player = actor(test);
+            place(player, ground);
+            var layer = sign > 0 ? RIGHT : LEFT;
+            for (int angle : new int[]{-180 * sign, 177 * sign}) {
+                player.yHeadRot = angle;
+                SCCoreApi.animations(player).play(layer, layer, 10);
+                assertHead(test, player, 0, 10 + sign * Math.abs(angle));
+            }
+        }
+        test.succeed();
+    }
+
+    private static void assertHead(GameTestHelper test, ServerPlayer player, float pitch, float yaw) {
+        var fixed = new AnimationPose();
+        fixed.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, pitch).key(HEAD, YAW, 0, yaw).build(), 0, 1);
+        var expected = VanillaBody.model(false).sample(player, fixed).boxes().stream()
+                .max(Comparator.comparingDouble(box -> box.center().y)).orElseThrow();
+        var actual = PlayerBody.shape(player).boxes().stream().max(Comparator.comparingDouble(box -> box.center().y)).orElseThrow();
+        test.assertTrue(actual.center().distanceToSqr(expected.center()) < 1e-10, "头部中心不符：" + pitch + " / " + yaw);
+        for (int i = 0; i < 3; i++) {
+            test.assertTrue(actual.edge(i).distanceToSqr(expected.edge(i)) < 1e-10, "头部碰撞姿态不符，期望俯仰和偏航：" + pitch + " / " + yaw);
         }
     }
 
@@ -599,6 +778,234 @@ public final class HitboxGameTests {
             new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
             test.assertTrue(target.hits == 3 && PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition()) == null,
                     "同包侧移与转向应使用点击时的眼位，不应改从侧移后瞄准");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedInput(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var eye = player.getEyePosition();
+        var down = new Vec3(0, -1, 0);
+        var input = new InteractionRay.Input(true, 7, new InteractionRay(eye, down));
+        input.remember(player);
+        test.assertTrue(InteractionRay.take(player, false, 7) == null, "物品视线不能用于攻击");
+        input.remember(player);
+        test.assertTrue(InteractionRay.take(player, true, 8) == null, "物品预测序号不匹配");
+        for (var invalid : new InteractionRay[]{new InteractionRay(eye, Vec3.ZERO), new InteractionRay(eye, down.scale(2)),
+                new InteractionRay(eye.add(Double.NaN, 0, 0), down), new InteractionRay(eye.add(3, 0, 0), down)}) {
+            new InteractionRay.Input(true, 7, invalid).remember(player);
+            test.assertTrue(InteractionRay.take(player, true, 7) == null, "无效射线被接受");
+        }
+        input.remember(player);
+        var ray = InteractionRay.take(player, true, 7);
+        if (ray == null) {
+            test.fail("物品射线丢失");
+            return;
+        }
+        var hit = ray.useItem(player, () -> Item.getPlayerPOVHitResult(player.level(), player, ClipContext.Fluid.NONE), null);
+        test.assertTrue(hit.getBlockPos().equals(ground) && InteractionRay.itemHit(player, ClipContext.Fluid.NONE) == null,
+                "物品没有从准星重新拾取或使用后泄漏射线");
+        input.remember(player);
+        test.runAfterDelay(2, () -> {
+            test.assertTrue(InteractionRay.take(player, true, 7) == null, "过期输入不可复用");
+            test.succeed();
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucket(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var level = test.getLevel();
+        var vanilla = ground.south().above(2);
+        var projected = ground.east().above();
+        var eye = player.getEyePosition();
+        var target = Vec3.atBottomCenterOf(projected);
+        var outside = eye.add(2.5, 0, 0);
+        var rejected = new InteractionRay(outside, target.subtract(outside).normalize());
+        var valid = new InteractionRay(eye, target.subtract(eye).normalize());
+        try (var listener = new MovementListener(player)) {
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            var predicted = rejected.useItem(player, () -> Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE),
+                    () -> new InteractionRay.Input(true, 1, rejected).remember(player));
+            test.assertTrue(predicted.getType() == HitResult.Type.BLOCK && predicted.getDirection() == Direction.UP
+                    && predicted.getBlockPos().equals(projected.below()), "偏移眼位应预测在身侧放水");
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 1, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty()
+                    && player.getMainHandItem().is(Items.WATER_BUCKET), "拒收补充射线后不能改在原版目标放水或消耗物品");
+            player.noPhysics = true;
+            new InteractionRay.Input(true, 2, valid).remember(player);
+            player.noPhysics = false;
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 2, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty(),
+                    "收包时不可用的射线不能在恢复后按原版结算");
+            player.setItemInHand(InteractionHand.OFF_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            new InteractionRay.Input(true, 3, valid).remember(player);
+            player.removeData(SCCAttachments.BODY);
+            new ServerboundUseItemPacket(InteractionHand.OFF_HAND, 3, 0, 0).handle(listener);
+            var correction = listener.handCorrection;
+            test.assertTrue(correction != null && correction.getSlot() == Inventory.SLOT_OFFHAND && correction.getItem().is(Items.WATER_BUCKET)
+                    && level.getFluidState(vanilla).isEmpty() && level.getFluidState(projected).isEmpty(), "快照失效后应拒收并校正副手物品");
+            new InteractionRay.Input(true, 4, valid).remember(player);
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 4, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(projected).isSource() && level.getFluidState(vanilla).isEmpty(),
+                    "合法补充射线应只在身侧放水");
+            player.setItemInHand(InteractionHand.MAIN_HAND, Items.WATER_BUCKET.getDefaultInstance());
+            new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, 5, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(vanilla).isSource(), "没有补充射线的下一次使用仍走原版");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucketLostTargetMainHand(GameTestHelper test) {
+        checkLostBucketTarget(test, InteractionHand.MAIN_HAND);
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedBucketLostTargetOffHand(GameTestHelper test) {
+        checkLostBucketTarget(test, InteractionHand.OFF_HAND);
+    }
+
+    private static void checkLostBucketTarget(GameTestHelper test, InteractionHand hand) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var level = test.getLevel();
+        var target = ground.above(4);
+        var vanilla = ground.south().above(2);
+        var ray = new InteractionRay(player.getEyePosition(), new Vec3(0, 1, 0));
+        try (var listener = new MovementListener(player)) {
+            player.getInventory().selected = 4;
+            player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+            level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+            var predicted = ray.useItem(player, () -> Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE),
+                    () -> new InteractionRay.Input(true, 1, ray).remember(player));
+            test.assertTrue(predicted.getType() == HitResult.Type.BLOCK && predicted.getBlockPos().equals(target)
+                    && predicted.getDirection() == Direction.DOWN, "水桶应先预测命中头顶方块的底面");
+
+            level.removeBlock(target, false);
+            new ServerboundUseItemPacket(hand, 1, 0, 0).handle(listener);
+            test.assertTrue(level.getFluidState(target.below()).isEmpty() && level.getFluidState(vanilla).isEmpty()
+                    && player.getItemInHand(hand).is(Items.WATER_BUCKET), "目标消失后不能放水或消耗水桶");
+            var correction = listener.handCorrection;
+            int slot = hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : Inventory.SLOT_OFFHAND;
+            test.assertTrue(correction != null && correction.getSlot() == slot && correction.getItem().is(Items.WATER_BUCKET),
+                    "补充射线有效但目标消失后应校正水桶：" + hand);
+
+            listener.handCorrection = null;
+            new ServerboundUseItemPacket(hand, 2, 0, -90).handle(listener);
+            test.assertTrue(listener.handCorrection == null && player.getItemInHand(hand).is(Items.WATER_BUCKET),
+                    "无补充射线时朝天空使用水桶不应额外校正");
+
+            level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+            new InteractionRay.Input(true, 3, ray).remember(player);
+            new ServerboundUseItemPacket(hand, 3, 0, 0).handle(listener);
+            test.assertTrue(listener.handCorrection == null && level.getFluidState(target.below()).isSource()
+                    && level.getFluidState(vanilla).isEmpty(), "恢复目标后同一射线应正常放水且不额外校正");
+        }
+        test.succeed();
+    }
+
+    private static BlockHitResult useRay(ServerPlayer player, Vec3 origin, Vec3 direction, ClipContext.Fluid fluid) {
+        var ray = new InteractionRay(origin, direction.normalize());
+        new InteractionRay.Input(true, 9, ray).remember(player);
+        var input = Objects.requireNonNull(InteractionRay.take(player, true, 9), "测试眼位应通过包校验");
+        return input.useItem(player, () -> Item.getPlayerPOVHitResult(player.level(), player, fluid), null);
+    }
+
+    private static BlockHitResult outline(ServerPlayer player, Vec3 from, Vec3 to) {
+        return player.level().clip(new ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedItemFace(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var eye = player.getEyePosition();
+        var block = ground.south().above(2);
+        test.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+        var origin = eye.add(0.9, 0, 0);
+        var front = useRay(player, origin, new Vec3(-0.65, 0, 0.5), ClipContext.Fluid.NONE);
+        test.assertTrue(front.getType() == HitResult.Type.BLOCK && front.getBlockPos().equals(block)
+                && front.getDirection() == Direction.NORTH && front.getLocation().closerThan(eye.add(0.25, 0, 0.5), 1e-6),
+                "偏移眼位仍可命中可见的正面");
+        var side = useRay(player, origin, new Vec3(-0.4, 0, 1), ClipContext.Fluid.NONE);
+        test.assertTrue(side.getType() == HitResult.Type.MISS, "正面遮挡的同格侧面不能用于放桶");
+        var edgeOrigin = eye.add(1, 0, 0.5);
+        var west = new Vec3(-1, 0, 0);
+        var eastFace = outline(player, edgeOrigin, edgeOrigin.add(west));
+        var northFace = outline(player, eye, eye.add(1, 0, 1));
+        test.assertTrue(eastFace.getBlockPos().equals(block) && northFace.getBlockPos().equals(block)
+                && eastFace.getDirection() == Direction.EAST && northFace.getDirection() == Direction.NORTH
+                && eastFace.getLocation().closerThan(northFace.getLocation(), 1e-6), "棱边应有同点异面的两个命中");
+        var edge = useRay(player, edgeOrigin, west, ClipContext.Fluid.NONE);
+        test.assertTrue(edge.getType() == HitResult.Type.MISS, "同一棱边的相同交点也不能更换命中面");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedItemPoint(GameTestHelper test) {
+        var player = actor(test);
+        var ground = floor(test);
+        place(player, ground);
+        var step = ground.south().above();
+        var level = test.getLevel();
+        level.setBlockAndUpdate(step, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH));
+        var eye = player.getEyePosition();
+        var over = eye.add(0, 0, 1.15);
+        var down = new Vec3(0, -1, 0);
+        var low = outline(player, over, over.add(down.scale(2)));
+        var high = outline(player, eye, low.getLocation());
+        test.assertTrue(low.getBlockPos().equals(step) && high.getBlockPos().equals(step)
+                && low.getDirection() == Direction.UP && high.getDirection() == Direction.UP
+                && high.getLocation().y - low.getLocation().y > 0.49, "楼梯应有同格同面、深度不同的两个交点");
+        test.assertTrue(useRay(player, over, down, ClipContext.Fluid.NONE).getType() == HitResult.Type.MISS,
+                "不能穿过上级台阶拾取下级台阶");
+        level.setBlockAndUpdate(step, Blocks.WATER.defaultBlockState());
+        var water = useRay(player, over, down, ClipContext.Fluid.SOURCE_ONLY);
+        var floor = useRay(player, over, down, ClipContext.Fluid.NONE);
+        test.assertTrue(water.getType() == HitResult.Type.BLOCK && water.getBlockPos().equals(step) && water.getDirection() == Direction.UP
+                && floor.getType() == HitResult.Type.BLOCK && floor.getBlockPos().equals(step.below()), "复核须沿用物品的流体模式");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void projectedMelee(GameTestHelper test) {
+        var ground = floor(test);
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var eye = player.getEyePosition();
+            var attack = ServerboundInteractPacket.createAttackPacket(target, false);
+            var ray = new InteractionRay(eye.add(0, 0.2, 0), new Vec3(-2.1, -0.2, 0).normalize());
+            var input = new InteractionRay.Input(false, target.getId(), ray);
+            input.remember(player);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1 && player.getYRot() == -90 && player.getXRot() == 0,
+                    "头部视线应能命中旋转手臂，不能回写角色朝向");
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "点击射线只能消费一次");
+            new InteractionRay.Input(false, target.getId(), new InteractionRay(eye.add(0, 1, 0), new Vec3(-1, 0, 0))).remember(player);
+            attack.handle(listener);
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.hits == 1, "准星未命中时不能再用角色转向补判");
+            test.getLevel().setBlockAndUpdate(ground.offset(1, 2, 0), Blocks.STONE.defaultBlockState());
+            input.remember(player);
+            attack.handle(listener);
+            test.assertTrue(target.hits == 1, "模型眼位不能隔墙命中");
+            test.getLevel().removeBlock(ground.offset(1, 2, 0), false);
+        }
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 3.75)) {
+            var player = listener.player;
+            var near = new InteractionRay(player.getEyePosition().add(-1, 0, 0), new Vec3(-1, 0, 0));
+            new InteractionRay.Input(false, target.getId(), near).remember(player);
+            ServerboundInteractPacket.createAttackPacket(target, false).handle(listener);
+            test.assertTrue(target.hits == 0, "前探的眼位不能增加服务器攻击距离");
         }
         test.succeed();
     }

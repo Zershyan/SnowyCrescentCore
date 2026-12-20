@@ -18,7 +18,8 @@ public record AnimationClip(int duration, int loopFrom, Map<Joint, Map<Channel, 
         LEFT_LEG, LEFT_SHIN, LEFT_FOOT, RIGHT_LEG, RIGHT_SHIN, RIGHT_FOOT
     }
 
-    public enum Channel { X, Y, Z, PITCH, YAW, ROLL }
+    /** MIN / MAX 仅供 HEAD 使用，表示相对同轴旋转关键帧的额外转角范围，省略的一侧为零。 */
+    public enum Channel { X, Y, Z, PITCH, YAW, ROLL, PITCH_MIN, PITCH_MAX, YAW_MIN, YAW_MAX }
     public enum MovementChannel { X, Y, Z, YAW }
     public enum CameraChannel { X, Y, Z, PITCH, YAW, ROLL, FOV }
     public enum Easing { LINEAR, STEP, QUAD_IN_OUT }
@@ -46,7 +47,12 @@ public record AnimationClip(int duration, int loopFrom, Map<Joint, Map<Channel, 
         var copy = new EnumMap<Joint, Map<Channel, List<Key>>>(Joint.class);
         for (var joint : joints.entrySet()) {
             if (joint.getValue().isEmpty()) throw new IllegalArgumentException("关节没有轨道");
-            copy.put(joint.getKey(), validator.copy(joint.getValue()));
+            var tracks = validator.copy(joint.getValue());
+            validateLimit(joint.getKey(), tracks, Channel.PITCH, Channel.PITCH_MIN, -90);
+            validateLimit(joint.getKey(), tracks, Channel.PITCH, Channel.PITCH_MAX, 90);
+            validateLimit(joint.getKey(), tracks, Channel.YAW, Channel.YAW_MIN, -180);
+            validateLimit(joint.getKey(), tracks, Channel.YAW, Channel.YAW_MAX, 180);
+            copy.put(joint.getKey(), tracks);
         }
         joints = Map.copyOf(copy);
         movement = validator.copy(movement);
@@ -67,6 +73,19 @@ public record AnimationClip(int duration, int loopFrom, Map<Joint, Map<Channel, 
                 if (invalid) throw new IllegalArgumentException("镜头通道数值越界：" + channel);
             }
         });
+    }
+
+    private static void validateLimit(Joint joint, Map<Channel, List<Key>> tracks, Channel axis, Channel limit, int end) {
+        var keys = tracks.get(limit);
+        if (keys == null) return;
+        if (joint != Joint.HEAD || !tracks.containsKey(axis)) {
+            throw new IllegalArgumentException(limit + " 需要同一动画的 HEAD." + axis + " 轨道");
+        }
+        for (var key : keys) {
+            if (key.value < Math.min(0, end) || key.value > Math.max(0, end)) {
+                throw new IllegalArgumentException("头部转角范围越界：" + limit);
+            }
+        }
     }
 
     private static final class TrackValidator {

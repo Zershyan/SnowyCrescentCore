@@ -13,16 +13,23 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmBody;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmFirstPerson;
 import io.zershyan.sccore.compat.yes_steve_model.client.YsmPose;
+import io.zershyan.sccore.util.mixin.yes_steve_model.client.IMixinGeoReplacedEntityRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Pseudo
 @Mixin(value = GeoReplacedEntityRenderer.class, remap = false)
-public abstract class MixinGeoReplacedEntityRenderer {
+public abstract class MixinGeoReplacedEntityRenderer implements IMixinGeoReplacedEntityRenderer {
+    @Override
+    @Invoker("setupRotations")
+    public abstract void sccore$setupRotations(LivingEntity player, PoseStack stack, float age, float yaw, float partial, float scale);
+
     @WrapWithCondition(method = "renderLayer", at = @At(value = "INVOKE", target = "Lcom/elfmcys/ysm/geckolib3/geo/GeoLayerRenderer;render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lcom/elfmcys/ysm/client/entity/AnimatableEntity;Lcom/elfmcys/ysm/geckolib3/geo/GeoRenderData;II)V"))
     private boolean sccore$layer(GeoLayerRenderer<?> layer, PoseStack stack, MultiBufferSource buffers, AnimatableEntity<?> actor,
                                  GeoRenderData data, int light, int overlay) {

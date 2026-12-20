@@ -4,22 +4,33 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.hitbox.InteractionRay;
 import io.zershyan.sccore.features.hitbox.MeleeInput;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
 import io.zershyan.sccore.features.hitbox.PlayerContacts;
 import io.zershyan.sccore.handler.common.AnimationMovementHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
+import io.zershyan.sccore.util.mixin.sccore.common.IMixinServerGamePacketListenerImpl;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -35,7 +46,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.Set;
 
 @Mixin(ServerGamePacketListenerImpl.class)
-public abstract class MixinServerGamePacketListenerImpl {
+public abstract class MixinServerGamePacketListenerImpl implements IMixinServerGamePacketListenerImpl {
     @Shadow
     public ServerPlayer player;
 
@@ -44,6 +55,9 @@ public abstract class MixinServerGamePacketListenerImpl {
 
     @Shadow
     public abstract void ackBlockChangesUpTo(int sequence);
+
+    @Unique
+    private boolean sccore$itemRayExpected;
 
     @WrapOperation(method = "isPlayerCollidingWithAnythingNew", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/LevelReader;getCollisions(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/lang/Iterable;"))
@@ -99,9 +113,37 @@ public abstract class MixinServerGamePacketListenerImpl {
         sccore$acknowledgeLocked(packet.getSequence(), ci);
     }
 
+    @Override
+    public void sccore$expectItemRay() {
+        sccore$itemRayExpected = true;
+    }
+
     @Inject(method = "handleUseItem", at = @At("HEAD"), cancellable = true)
-    private void sccore$blockItemUse(ServerboundUseItemPacket packet, CallbackInfo ci) {
+    private void sccore$beginItemUse(ServerboundUseItemPacket packet, CallbackInfo ci,
+                                     @Share("itemRay") LocalBooleanRef expected) {
+        if (!player.server.isSameThread()) return;
+        expected.set(sccore$itemRayExpected);
+        sccore$itemRayExpected = false;
         sccore$acknowledgeLocked(packet.getSequence(), ci);
+    }
+
+    @WrapOperation(method = "handleUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayerGameMode;useItem(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResult;"))
+    private InteractionResult sccore$useItem(ServerPlayerGameMode mode, ServerPlayer actor, Level level, ItemStack stack,
+                                             InteractionHand hand, Operation<InteractionResult> original,
+                                             @Local(argsOnly = true) ServerboundUseItemPacket packet,
+                                             @Share("itemRay") LocalBooleanRef expected) {
+        if (!expected.get()) return original.call(mode, actor, level, stack, hand);
+        var ray = InteractionRay.take(actor, true, packet.getSequence());
+        var inventory = actor.getInventory();
+        int slot = hand == InteractionHand.MAIN_HAND ? inventory.selected : Inventory.SLOT_OFFHAND;
+        var result = ray == null ? InteractionResult.FAIL
+                : ray.useItem(actor, () -> original.call(mode, actor, level, stack, hand), null);
+        // 射线有效时目标也可能消失，原版不会同步未变化的手持物品。
+        if (!result.consumesAction()) {
+            actor.connection.send(new ClientboundContainerSetSlotPacket(ClientboundContainerSetSlotPacket.PLAYER_INVENTORY,
+                    0, slot, inventory.getItem(slot)));
+        }
+        return result;
     }
 
     @Inject(method = "handleUseItemOn", at = @At("HEAD"), cancellable = true)

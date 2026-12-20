@@ -2,7 +2,6 @@ package io.zershyan.sccore.compat.yes_steve_model.client;
 
 import com.elfmcys.ysm.capability.PlayerAnimatableCapability;
 import com.elfmcys.ysm.capability.YsmClientAttachments;
-import com.elfmcys.ysm.config.ClientConfig;
 import com.elfmcys.ysm.geckolib3.geo.GeoRenderData;
 import com.elfmcys.ysm.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.ysm.proto.mixel.asset.model.data.GeoModelProto;
@@ -52,10 +51,6 @@ public final class YsmBody {
         return model == null ? null : MODELS.get(model.getModel());
     }
 
-    public static boolean hasModel(LocalPlayer player) {
-        return !ClientConfig.DISABLE_SELF_MODEL.get() && layout(YsmClientAttachments.playerAnimatable(player).orElse(null)) != null;
-    }
-
     public static @Nullable PlayerBody.Sample sample(AbstractClientPlayer player, JointPose pose) {
         var owner = YsmClientAttachments.playerAnimatable(player).orElse(null);
         if (owner == null) return null;
@@ -70,7 +65,12 @@ public final class YsmBody {
         if (!PlayerPoseFrames.drawing(player, stack) || !PlayerBody.active(player)) return;
         var ctx = data.ctx;
         if (ctx.irisShadow() || ctx.inventory() || ctx.paperDoll() || ctx.offScreen()) return;
-        if ((!ctx.level() || ctx.firstPersonMod()) && YsmFirstPerson.frame(data) == null) return;
+        if (!ctx.level() || ctx.firstPersonMod()) return;
+        var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
+        capture(player, data, ClientBody.local(stack, position));
+    }
+
+    static void capture(AbstractClientPlayer player, GeoRenderData data, Matrix4f base) {
         var state = data.modelState;
         if (!state.isValid()) return;
         var model = state.getModel();
@@ -78,8 +78,6 @@ public final class YsmBody {
         if (layout == null) return;
         var bones = state.getNativeState().getBonePoses();
         if (bones.getBoneCount() != model.sortedBones().size()) return;
-        var position = player.getPosition(Minecraft.getInstance().gameRenderer.getMainCamera().getPartialTickTime());
-        var base = ClientBody.local(stack, position);
         var matrices = new Matrix4f[layout.indices.length];
         for (int i = 0; i < matrices.length; i++) {
             var transform = bones.getPose(layout.indices[i], new Matrix4f());

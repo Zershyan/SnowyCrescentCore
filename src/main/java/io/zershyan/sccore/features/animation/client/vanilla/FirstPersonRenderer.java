@@ -24,11 +24,12 @@ import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
-import static io.zershyan.sccore.api.animation.clip.AnimationClip.Channel.PITCH;
-import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.HEAD;
-
-/** 同一帧的眼位、身体与持物共用姿态，YSM 接管时只借用原版模型计算镜头。 */
+/** 眼位、交互框和身体绘制共用本帧姿态。 */
 public final class FirstPersonRenderer extends PlayerRenderer {
+    public interface ModelFrame {
+        @Nullable Vec3 eye();
+        boolean draw(LocalPlayer player, float partial, PoseStack stack, MultiBufferSource buffers, int light);
+    }
     private static final AnimationPose REST = new AnimationPose();
     private static final float RESPONSE_TICKS = 1.5f;
     private final AnimationPose displayed = new AnimationPose();
@@ -38,6 +39,10 @@ public final class FirstPersonRenderer extends PlayerRenderer {
     private final Matrix4f reference = new Matrix4f();
     private @Nullable LocalPlayer owner;
     private @Nullable HeadCameraTransform previous;
+    private final HeadCameraTransform.Crouch crouch = new HeadCameraTransform.Crouch();
+    private @Nullable ModelFrame custom;
+    private float initialYaw = Float.NaN;
+    private boolean drawHands;
     private Vec3 origin = Vec3.ZERO;
 
     public FirstPersonRenderer(EntityRendererProvider.Context context, boolean slim) {
@@ -50,6 +55,9 @@ public final class FirstPersonRenderer extends PlayerRenderer {
     public void reset() {
         owner = null;
         previous = null;
+        custom = null;
+        initialYaw = Float.NaN;
+        crouch.reset();
         displayed.approach(REST, 1);
     }
 
@@ -59,8 +67,10 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         origin = player.getPosition(partial);
         var sample = AnimationClient.sample(player, partial);
         displayed.approach(sample == null ? REST : sample, (float) -Math.expm1(-frameTicks / RESPONSE_TICKS));
-        prepareModel(player, partial);
-        if (!sourcePass && !SCCCompatFactory.YSM.hasBody(player)) {
+        drawHands = !player.isHolding(stack -> stack.getItem() instanceof MapItem);
+        custom = SCCCompatFactory.YSM.firstPerson(player, partial, drawHands, displayed, sourcePass);
+        float bodyYaw = prepareModel(player, partial);
+        if (!sourcePass && custom == null) {
             ClientBody.capture(player, model, new Matrix4f(body.last().pose()), displayed);
         }
         body.pushPose();
@@ -75,10 +85,18 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         try {
             animation.head(body);
             var head = body.last().pose();
-            var eye = HeadCameraTransform.eye(head, displayed.resolve(HEAD, PITCH, model.head.xRot));
-            var rotation = HeadCameraTransform.rotation(reference, head, camera.rotation());
-            if (!eye.isFinite() || !rotation.isFinite() || eye.lengthSquared() > Mth.square(4 * player.getScale())) return null;
-            var position = clip(player, camera.getPosition(), origin.add(eye.x, eye.y, eye.z));
+            var eye = custom == null ? null : custom.eye();
+            if (eye == null) eye = new Vec3(HeadCameraTransform.eye(head));
+            if (!Double.isFinite(eye.lengthSqr()) || eye.lengthSqr() > Mth.square(16 * player.getScale())) return null;
+            float start = Float.isNaN(initialYaw) ? bodyYaw : initialYaw;
+            float turn = Mth.wrapDegrees(bodyYaw - start) * Mth.DEG_TO_RAD;
+            var rotation = HeadCameraTransform.rotation(reference, head, camera.rotation(), turn);
+            if (!rotation.isFinite()) return null;
+            if (!sourcePass) {
+                initialYaw = displayed.isEmpty() ? Float.NaN : start;
+                eye = crouch.apply(eye, player.isCrouching(), frameTicks);
+            }
+            var position = clip(player, camera.getPosition(), origin.add(eye));
             var base = new HeadCameraTransform(camera.getYRot(), camera.getXRot(), camera.getRoll());
             var angles = displayed.isEmpty() ? base : HeadCameraTransform.from(rotation, previous == null ? base : previous);
             if (!sourcePass) previous = angles;
@@ -88,7 +106,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         }
     }
 
-    private void prepareModel(LocalPlayer player, float partial) {
+    private float prepareModel(LocalPlayer player, float partial) {
         var vehicle = player.getVehicle();
         model.riding = vehicle != null && vehicle.shouldRiderSit();
         setModelProperties(player);
@@ -115,6 +133,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         float sign = isEntityUpsideDown(player) ? -1 : 1;
         model.prepareMobModel(player, walk, speed, partial);
         model.setupAnim(player, walk, speed, age, sign * Mth.wrapDegrees(headYaw - bodyYaw), sign * player.getViewXRot(partial));
+        return bodyYaw;
     }
 
     private static Vec3 clip(LocalPlayer player, Vec3 start, Vec3 end) {
@@ -132,10 +151,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
             stack.translate(offset.x, offset.y, offset.z);
             float partial = camera.getPartialTickTime();
             int light = getPackedLightCoords(player, partial);
-            // 地图内容和持图手势由原版第一人称通道一起绘制。
-            boolean drawHands = !player.isHolding(stackInHand -> stackInHand.getItem() instanceof MapItem);
-            var custom = SCCCompatFactory.YSM.drawFirstPerson(player, drawHands, partial, stack, buffers, light);
-            if (custom != null) return custom;
+            if (custom != null) return custom.draw(player, partial, stack, buffers, light);
 
             stack.mulPose(body.last().pose());
             var vertices = buffers.getBuffer(model.renderType(getTextureLocation(player)));
