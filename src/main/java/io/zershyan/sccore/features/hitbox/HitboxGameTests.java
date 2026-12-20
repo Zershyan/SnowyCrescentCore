@@ -10,6 +10,7 @@ import io.zershyan.sccore.registry.SCCAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
@@ -374,6 +375,9 @@ public final class HitboxGameTests {
     private static final class MeleeTarget extends FakePlayer implements AutoCloseable {
         int hits;
         int interactions;
+        int partInteractions;
+        @Nullable InteractionHand lastHand;
+        boolean sneakingOnUse;
         boolean sneakingOnHit;
 
         MeleeTarget(GameTestHelper test, BlockPos ground) {
@@ -391,13 +395,15 @@ public final class HitboxGameTests {
         @Override
         public InteractionResult interact(Player player, InteractionHand hand) {
             interactions++;
+            lastHand = hand;
+            sneakingOnUse = player.isShiftKeyDown();
             return InteractionResult.SUCCESS;
         }
 
         @Override
         public InteractionResult interactAt(Player player, Vec3 point, InteractionHand hand) {
-            interactions++;
-            return InteractionResult.SUCCESS;
+            partInteractions++;
+            return InteractionResult.PASS;
         }
 
         @Override
@@ -424,17 +430,128 @@ public final class HitboxGameTests {
             use.handle(listener);
             test.assertTrue(target.interactions == 0, "背对玩家时不能仅凭编号交互");
             new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
-            var point = PlayerContacts.aimedPoint(listener.player, target, listener.player.getEyePosition());
-            if (point == null) {
-                test.fail("测试未瞄准手臂");
-                return;
-            }
-            var hit = ServerboundInteractPacket.createInteractionPacket(target, false, hand, point.subtract(target.position()));
+            test.assertTrue(target.interactions == 0, "没有部位命中时不能用后续转向补交互");
+            var hit = armPacket(listener, target, hand);
             hit.handle(listener);
             use.handle(listener);
-            test.assertTrue(target.interactions == 2, "原版框外的手臂应可交互");
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 1, "原版框外的手臂应可交互");
             ServerboundInteractPacket.createInteractionPacket(target, false, hand, new Vec3(0, 0.8, 0.48)).handle(listener);
-            test.assertTrue(target.interactions == 2, "部件间的空隙不能作为交互点");
+            test.assertTrue(target.partInteractions == 1, "部件间的空隙不能作为交互点");
+        }
+        test.succeed();
+    }
+
+    private static ServerboundInteractPacket armPacket(MovementListener listener, MeleeTarget target, InteractionHand hand) {
+        var eye = listener.player.getEyePosition();
+        var point = PlayerBody.shape(target).clip(target.position(), eye, eye.add(-3, 0, 0));
+        if (point == null) throw new GameTestAssertException("测试射线未命中手臂");
+        return ServerboundInteractPacket.createInteractionPacket(target, false, hand, point.subtract(target.position()));
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void interactPacketOrder(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            var hand = InteractionHand.MAIN_HAND;
+            var hit = armPacket(listener, target, hand);
+            var use = ServerboundInteractPacket.createInteractionPacket(target, false, hand);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            turn.handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            test.assertTrue(target.partInteractions == 1 && target.interactions == 1, "转向先到，部位 PASS 后应立即普通交互");
+            new ServerboundMovePlayerPacket.Rot(-90, 0, false).handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 1, "转向晚到，确认朝向前只应结算部位交互");
+            new ServerboundPlayerCommandPacket(listener.player, ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY).handle(listener);
+            turn.handle(listener);
+            test.assertTrue(target.interactions == 2 && target.lastHand == hand, "转向晚到丢失部位 PASS 后的普通交互");
+            test.assertTrue(target.sneakingOnUse && listener.player.isShiftKeyDown(), "补交互不能回放旧潜行状态");
+            turn.handle(listener);
+            test.assertTrue(target.partInteractions == 2 && target.interactions == 2, "后续转向不能重放部位或普通交互");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void interactPacketLimits(GameTestHelper test) {
+        var ground = floor(test);
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 2.1)) {
+            var player = listener.player;
+            var hand = InteractionHand.OFF_HAND;
+            var hit = armPacket(listener, target, hand);
+            var use = ServerboundInteractPacket.createInteractionPacket(target, false, hand);
+            var turn = new ServerboundMovePlayerPacket.Rot(90, 0, false);
+            var away = new ServerboundMovePlayerPacket.Rot(-90, 0, false);
+            ServerboundInteractPacket.createInteractionPacket(target, false, hand, new Vec3(0, 0.8, 0.48)).handle(listener);
+            use.handle(listener);
+            turn.handle(listener);
+            test.assertTrue(target.partInteractions == 0 && target.interactions == 0, "无效部位不能触发普通交互补判");
+            away.handle(listener);
+            hit.handle(listener);
+            ServerboundInteractPacket.createInteractionPacket(target, false, InteractionHand.MAIN_HAND).handle(listener);
+            turn.handle(listener);
+            test.assertTrue(target.interactions == 0, "不同手的部位包不能配对");
+            away.handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            new ServerboundMovePlayerPacket.Rot(0, 0, false).handle(listener);
+            turn.handle(listener);
+            test.assertTrue(target.interactions == 0, "首次转向未命中不能继续等待");
+            away.handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            player.setItemInHand(hand, Items.STICK.getDefaultInstance());
+            turn.handle(listener);
+            test.assertTrue(target.interactions == 0, "更换副手物品应取消待补交互");
+            away.handle(listener);
+            int beforeWall = target.partInteractions;
+            hit.handle(listener);
+            use.handle(listener);
+            var wall = ground.offset(1, 2, 0);
+            test.getLevel().setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            turn.handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            test.assertTrue(target.interactions == 0 && target.partInteractions == beforeWall + 1, "两种包序都不得隔墙交互");
+            test.getLevel().setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+            away.handle(listener);
+            hit.handle(listener);
+            use.handle(listener);
+            var step = player.position().add(1.65, 0, 0);
+            new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 0, "转向时已越距，不能从旧眼位补交互");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void interactPacketExpires(GameTestHelper test) {
+        var target = new MeleeTarget(test, floor(test));
+        var listener = attacker(test, target, 2.1);
+        var hand = InteractionHand.MAIN_HAND;
+        armPacket(listener, target, hand).handle(listener);
+        ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
+        test.runAfterDelay(2, () -> {
+            try (target; listener) {
+                new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+                test.assertTrue(target.partInteractions == 1 && target.interactions == 0, "过期的普通交互不能补判");
+                test.succeed();
+            }
+        });
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void interactBothHands(GameTestHelper test) {
+        try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
+            for (var hand : InteractionHand.values()) {
+                armPacket(listener, target, hand).handle(listener);
+                ServerboundInteractPacket.createInteractionPacket(target, false, hand).handle(listener);
+            }
+            var step = listener.player.position().add(0, 0, 0.25);
+            new ServerboundMovePlayerPacket.PosRot(step.x, step.y, step.z, 90, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 2 && target.lastHand == InteractionHand.OFF_HAND,
+                    "同次转向应按序处理两手的普通交互，使用点击时的眼位");
         }
         test.succeed();
     }

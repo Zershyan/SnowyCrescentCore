@@ -13,26 +13,82 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
-/** 攻击包不带角度，原版可能在同一 tick 稍后才发送转向。每人至多等待一次移动输入。 */
+/** 攻击和普通交互不带角度，至多等待下一次已接受的移动输入。 */
 public final class MeleeInput {
-    private record Swing(int entityId, UUID targetUuid, Vec3 eye, int tick, ItemStack weapon) {}
-    private @Nullable Swing pending;
-    private @Nullable Swing resolving;
+    private record Click(int entityId, UUID targetUuid, Vec3 eye, int tick, InteractionHand hand, ItemStack item) {
+        Click(ServerPlayer player, Player target, InteractionHand hand) {
+            this(target.getId(), target.getUUID(), player.getEyePosition(), player.server.getTickCount(), hand, player.getItemInHand(hand).copy());
+        }
+
+        @Nullable Player resolve(ServerPlayer player) {
+            if (player.server.getTickCount() - tick > 1 || !player.isAlive() || player.isSpectator()) return null;
+            var level = player.serverLevel();
+            var held = player.getItemInHand(hand);
+            if (!ItemStack.matches(item, held) || !held.isItemEnabled(level.enabledFeatures())) return null;
+            if (!(level.getEntity(entityId) instanceof Player target) || !target.getUUID().equals(targetUuid)
+                    || !PlayerBody.active(target) || !level.getWorldBorder().isWithinBounds(target.blockPosition())
+                    || !player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) return null;
+            return target;
+        }
+    }
+
+    private record Part(Click click, Vec3 point) {}
+
+    private record Use(Part part, Handler handler) {
+        void retry(ServerPlayer player) {
+            var click = part.click;
+            var target = click.resolve(player);
+            if (target == null || !PlayerContacts.canInteractAt(player, target, part.point)) return;
+            if (PlayerContacts.canAim(player, target, click.eye)) handler.onInteraction(click.hand);
+        }
+    }
+
+    private @Nullable Click attack;
+    private @Nullable Click resolving;
+    private @Nullable Part lastPart;
+    private @Nullable Use mainUse;
+    private @Nullable Use offUse;
+
+    private void clear() {
+        attack = null;
+        lastPart = null;
+        mainUse = null;
+        offUse = null;
+    }
 
     public static Handler route(ServerPlayer player, Entity entity, Handler handler) {
         var input = player.getData(SCCAttachments.BODY).melee;
-        input.pending = null;
+        var part = input.lastPart;
+        var main = input.mainUse;
+        input.clear();
         if (input.resolving != null || !(entity instanceof Player target) || target == player
                 || player.isSpectator() || !PlayerBody.active(target)) return handler;
         return new Handler() {
+            // 客户端可能在同一转向包前依次尝试主手和副手。
+            private void keepMainHand(InteractionHand hand) {
+                if (hand == InteractionHand.OFF_HAND && main != null && main.part.click.resolve(player) == target) {
+                    input.mainUse = main;
+                }
+            }
+
             @Override
             public void onInteraction(InteractionHand hand) {
-                if (PlayerContacts.canInteract(player, target, null)) handler.onInteraction(hand);
+                keepMainHand(hand);
+                if (PlayerContacts.canAim(player, target, player.getEyePosition())) {
+                    handler.onInteraction(hand);
+                } else if (part != null && part.click.hand == hand && part.click.resolve(player) == target) {
+                    var use = new Use(part, handler);
+                    if (hand == InteractionHand.MAIN_HAND) input.mainUse = use;
+                    else input.offUse = use;
+                }
             }
 
             @Override
             public void onInteraction(InteractionHand hand, Vec3 point) {
-                if (PlayerContacts.canInteract(player, target, point)) handler.onInteraction(hand, point);
+                keepMainHand(hand);
+                if (!PlayerContacts.canInteractAt(player, target, point)) return;
+                input.lastPart = new Part(new Click(player, target, hand), point);
+                handler.onInteraction(hand, point);
             }
 
             @Override
@@ -40,8 +96,7 @@ public final class MeleeInput {
                 if (PlayerContacts.canAttack(player, target)) {
                     handler.onAttack();
                 } else if (player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) {
-                    input.pending = new Swing(target.getId(), target.getUUID(), player.getEyePosition(),
-                            player.server.getTickCount(), player.getMainHandItem().copy());
+                    input.attack = new Click(player, target, InteractionHand.MAIN_HAND);
                 }
             }
         };
@@ -51,18 +106,18 @@ public final class MeleeInput {
         var body = player.getExistingDataOrNull(SCCAttachments.BODY);
         if (body == null) return;
         var input = body.melee;
-        var swing = input.pending;
-        if (swing == null) return;
-        input.pending = null;
-        if (!movement.hasRotation() || player.server.getTickCount() - swing.tick > 1 || !player.isAlive() || player.isSpectator()) return;
-        var level = player.serverLevel();
-        var weapon = player.getMainHandItem();
-        if (!ItemStack.matches(swing.weapon, weapon) || !weapon.isItemEnabled(level.enabledFeatures())) return;
-        if (!(level.getEntity(swing.entityId) instanceof Player target) || !target.getUUID().equals(swing.targetUuid)
-                || !PlayerBody.active(target) || !level.getWorldBorder().isWithinBounds(target.blockPosition())
-                || !player.canInteractWithEntity(PlayerContacts.searchBox(target), 0)) return;
-        // 只结算攻击，让攻击事件复核射线；重放交互包会覆盖后到的潜行输入。
-        input.resolving = swing;
+        var attack = input.attack;
+        var main = input.mainUse;
+        var off = input.offUse;
+        input.clear();
+        if (!movement.hasRotation()) return;
+        // 不重放交互包，保留后到的潜行状态、原版交互事件和挥手结算。
+        if (main != null) main.retry(player);
+        if (off != null && player.getExistingDataOrNull(SCCAttachments.BODY) == body) off.retry(player);
+        if (attack == null) return;
+        var target = attack.resolve(player);
+        if (target == null) return;
+        input.resolving = attack;
         try {
             player.attack(target);
         } finally {

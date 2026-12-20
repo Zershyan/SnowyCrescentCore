@@ -129,20 +129,18 @@ public final class PlayerContacts {
         return PlayerBody.shape(target).clip(target.position(), start, end);
     }
 
-    static boolean canInteract(ServerPlayer player, Player target, @Nullable Vec3 localPoint) {
-        var eye = player.getEyePosition();
-        if (localPoint == null) {
-            var hit = aimedPoint(player, target, eye);
-            return hit != null && visible(player, eye, hit);
-        }
+    static boolean canInteractAt(ServerPlayer player, Player target, Vec3 localPoint) {
         // 指定部位的交互包带有相对坐标，给浮点传输和帧间插值留出半个像素。
         return PlayerBody.shape(target).touches(AABB.ofSize(localPoint, 1.0 / 16, 1.0 / 16, 1.0 / 16))
-                && visible(player, eye, target.position().add(localPoint));
+                && visible(player, player.getEyePosition(), target.position().add(localPoint));
     }
 
     public static boolean canAttack(ServerPlayer attacker, Player target) {
+        return canAim(attacker, target, MeleeInput.attackOrigin(attacker, target, attacker.getEyePosition()));
+    }
+
+    static boolean canAim(ServerPlayer attacker, Player target, Vec3 start) {
         var eye = attacker.getEyePosition();
-        var start = MeleeInput.attackOrigin(attacker, target, eye);
         var point = aimedPoint(attacker, target, start);
         // 同包转向和移动时，射线从点击时的眼位出发；移动后也必须仍在范围内且无遮挡。
         return point != null && visible(attacker, start, point) && (start.equals(eye) || visible(attacker, eye, point));
