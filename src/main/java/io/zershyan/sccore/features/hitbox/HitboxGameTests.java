@@ -1080,6 +1080,129 @@ public final class HitboxGameTests {
     }
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingBucketExposedBlock(GameTestHelper test) {
+        for (var hand : InteractionHand.values()) {
+            checkBucketTargetChange(test, hand, Items.WATER_BUCKET, false);
+            checkBucketTargetChange(test, hand, Items.WATER_BUCKET, true);
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingEmptyBucketExposedSource(GameTestHelper test) {
+        for (var hand : InteractionHand.values()) checkBucketTargetChange(test, hand, Items.BUCKET, false);
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingEmptyBucketKeepsSource(GameTestHelper test) {
+        var ground = floor(test);
+        var level = test.getLevel();
+        var source = ground.offset(-2, 2, 0);
+        level.setBlockAndUpdate(source.west(), Blocks.STONE.defaultBlockState());
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 1.85)) {
+            var player = listener.player;
+            var hand = InteractionHand.OFF_HAND;
+            target.mainResult = target.offResult = InteractionResult.PASS;
+            player.setItemInHand(hand, Items.BUCKET.getDefaultInstance());
+            level.setBlockAndUpdate(source, Blocks.WATER.defaultBlockState());
+            useBothHands(listener, target);
+            new ServerboundUseItemPacket(hand, 1, 90, 0).handle(listener);
+            test.assertTrue(level.getFluidState(source).isSource() && player.getOffhandItem().is(Items.BUCKET), "空桶不能提前取水");
+            new ServerboundMovePlayerPacket.Rot(89, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 2 && level.getFluidState(source).isEmpty() && player.getOffhandItem().is(Items.WATER_BUCKET)
+                    && listener.handCorrection == null, "空桶应按点击时的水源取水，不能将后方石块当作目标");
+        }
+        test.succeed();
+    }
+
+    private static void checkBucketTargetChange(GameTestHelper test, InteractionHand hand, Item item, boolean projected) {
+        var ground = floor(test);
+        var level = test.getLevel();
+        var front = projected ? ground.offset(2, 4, 0) : ground.offset(-2, 2, 0);
+        var rear = projected ? front.above() : front.west();
+        var block = item == Items.BUCKET ? Blocks.WATER : Blocks.STONE;
+        level.setBlockAndUpdate(front, block.defaultBlockState());
+        level.setBlockAndUpdate(rear, block.defaultBlockState());
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 1.85)) {
+            var player = listener.player;
+            player.getInventory().selected = 3;
+            player.setItemInHand(hand, item.getDefaultInstance());
+            target.mainResult = target.offResult = InteractionResult.PASS;
+            useEntity(listener, target, InteractionHand.MAIN_HAND);
+            if (hand == InteractionHand.OFF_HAND) useEntity(listener, target, hand);
+            if (projected) {
+                var ray = new InteractionRay(player.getEyePosition(), new Vec3(0, 1, 0));
+                new InteractionRay.Input(true, 1, ray).remember(player);
+            }
+            new ServerboundUseItemPacket(hand, 1, 90, 0).handle(listener);
+            level.setBlockAndUpdate(front, Blocks.AIR.defaultBlockState());
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.lastHand == hand && level.getBlockState(front).isAir() && level.getBlockState(rear).is(block),
+                    "原命中消失后不得向后方方块放水或取水：" + hand);
+            var correction = listener.handCorrection;
+            int slot = hand == InteractionHand.MAIN_HAND ? 3 : Inventory.SLOT_OFFHAND;
+            test.assertTrue(player.getItemInHand(hand).is(item) && correction != null && correction.getSlot() == slot
+                    && correction.getItem().is(item), "目标改变应保留并同步原槽位的桶：" + hand);
+            listener.handCorrection = null;
+            new ServerboundUseItemPacket(hand, 2, 90, projected ? -90 : 0).handle(listener);
+            test.assertTrue(listener.handCorrection == null && player.getItemInHand(hand).is(item == Items.BUCKET ? Items.WATER_BUCKET : Items.BUCKET),
+                    "后方目标应可供下一次独立点击使用");
+        } finally {
+            level.setBlockAndUpdate(front, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(rear, Blocks.AIR.defaultBlockState());
+        }
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingBucketChangedFace(GameTestHelper test) {
+        var ground = floor(test);
+        var level = test.getLevel();
+        var pos = ground.offset(-2, 1, 0);
+        var slab = Blocks.STONE_SLAB.defaultBlockState();
+        level.setBlockAndUpdate(pos, slab.setValue(SlabBlock.TYPE, SlabType.DOUBLE));
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 1.85)) {
+            var player = listener.player;
+            target.mainResult = InteractionResult.PASS;
+            var hand = InteractionHand.MAIN_HAND;
+            player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+            useEntity(listener, target, hand);
+            new ServerboundUseItemPacket(hand, 1, 90, 12).handle(listener);
+            var before = Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE);
+            level.setBlockAndUpdate(pos, slab.setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+            var after = Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE);
+            test.assertTrue(before.getBlockPos().equals(pos) && after.getBlockPos().equals(pos)
+                    && before.getDirection() == Direction.EAST && after.getDirection() == Direction.UP, "对照应在同格从东面换至顶面");
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 1 && listener.handCorrection != null && player.getMainHandItem().is(Items.WATER_BUCKET)
+                    && level.getFluidState(pos).isEmpty() && level.getFluidState(pos.above()).isEmpty(), "同格换面后不得放水");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void pendingBucketInitialMiss(GameTestHelper test) {
+        var ground = floor(test);
+        var level = test.getLevel();
+        var ceiling = ground.offset(2, 4, 0);
+        try (var target = new MeleeTarget(test, ground); var listener = attacker(test, target, 1.85)) {
+            var player = listener.player;
+            target.mainResult = InteractionResult.PASS;
+            var hand = InteractionHand.MAIN_HAND;
+            player.setItemInHand(hand, Items.WATER_BUCKET.getDefaultInstance());
+            useEntity(listener, target, hand);
+            new ServerboundUseItemPacket(hand, 1, 90, -90).handle(listener);
+            test.assertTrue(Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE).getType() == HitResult.Type.MISS,
+                    "点击时头顶应为空");
+            level.setBlockAndUpdate(ceiling, Blocks.STONE.defaultBlockState());
+            new ServerboundMovePlayerPacket.Rot(90, 0, false).handle(listener);
+            test.assertTrue(target.interactions == 1 && listener.handCorrection != null && player.getMainHandItem().is(Items.WATER_BUCKET)
+                    && level.getFluidState(ceiling.below()).isEmpty(), "原本未命中的水桶不能使用等待期间新出现的目标");
+        }
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
     public static void pendingThrowKeepsClickRotation(GameTestHelper test) {
         try (var target = new MeleeTarget(test, floor(test)); var listener = attacker(test, target, 2.1)) {
             var player = listener.player;

@@ -70,24 +70,26 @@ public final class MeleeInput {
         }
     }
 
-    private record ItemUse(Click click, int originalSlot, Vec3 eye, float yaw, float pitch, @Nullable InteractionRay projected) implements Pending {
+    private record ItemUse(Click click, int originalSlot, Vec3 eye, float yaw, float pitch,
+                           @Nullable InteractionRay projected, @Nullable InteractionRay.BucketTarget bucket) implements Pending {
         ItemUse(ServerPlayer player, Click click, int slot, @Nullable InteractionRay projected) {
             // 原版此时已应用物品包的转角，后到的移动包只负责复核实体交互。
-            this(click, slot, player.getEyePosition(), player.getYRot(), player.getXRot(), projected);
+            this(click, slot, player.getEyePosition(), player.getYRot(), player.getXRot(), projected,
+                    InteractionRay.BucketTarget.capture(player, click.item, projected));
         }
 
         @Override
         public boolean pass(ServerPlayer player) {
             var ray = projected;
-            // 眼位未变时直接沿用原版拾取；移动后从点击眼位出发，再复核当前距离和遮挡。
+            // 移动后从点击眼位出发，再复核当前距离和遮挡。
             if (ray == null && !eye.equals(player.getEyePosition())) {
-                ray = new InteractionRay(eye, player.calculateViewVector(pitch, yaw).normalize());
+                ray = bucket != null ? bucket.ray() : new InteractionRay(eye, player.calculateViewVector(pitch, yaw).normalize());
             }
             if (click.resolve(player) == null || originalSlot != slot(player, click.hand) || ray != null && !ray.validFor(player)) {
                 correctHand(player, originalSlot);
                 return false;
             }
-            var result = usePredictedItem(player, originalSlot, ray, () -> use(player));
+            var result = usePredictedItem(player, originalSlot, ray, bucket, () -> use(player));
             if (result.shouldSwing()) player.swing(click.hand, true);
             return !result.consumesAction();
         }
@@ -250,7 +252,7 @@ public final class MeleeInput {
             sequence.pending.add(new ItemUse(player, sequence.click, slot, ray));
             return InteractionResult.PASS;
         }
-        var result = ray == null ? original.get() : usePredictedItem(player, slot, ray, original);
+        var result = ray == null ? original.get() : usePredictedItem(player, slot, ray, null, original);
         if (sequence != null) sequence.stopped = result.consumesAction();
         return result;
     }
@@ -261,8 +263,8 @@ public final class MeleeInput {
     }
 
     private static InteractionResult usePredictedItem(ServerPlayer player, int slot, @Nullable InteractionRay ray,
-                                                      Supplier<InteractionResult> original) {
-        var result = ray == null ? original.get() : ray.useItem(player, original, null);
+                                                      @Nullable InteractionRay.BucketTarget bucket, Supplier<InteractionResult> original) {
+        var result = InteractionRay.useItem(player, ray, bucket, original, null);
         if (!result.consumesAction()) correctHand(player, slot);
         return result;
     }
