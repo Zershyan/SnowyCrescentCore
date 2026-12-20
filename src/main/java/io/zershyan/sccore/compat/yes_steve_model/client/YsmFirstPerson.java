@@ -13,63 +13,120 @@ import com.elfmcys.ysm.geckolib3.geo.RenderContext;
 import com.elfmcys.ysm.geckolib3.model.AnimatedGeoModel;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.zershyan.sccore.api.animation.pose.JointPose;
+import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
+import io.zershyan.sccore.features.hitbox.PlayerBody;
+import io.zershyan.sccore.util.mixin.yes_steve_model.client.IMixinGeoReplacedEntityRenderer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 import java.util.function.BooleanSupplier;
 
-public final class YsmFirstPerson {
+public final class YsmFirstPerson implements FirstPersonRenderer.ModelFrame {
     private static final RenderContext BODY = new RenderContext(false, false, true, false, false, false, false);
     private static @Nullable YsmFirstPerson current;
     private final PlayerAnimatableCapability owner;
     private final boolean drawHands;
+    private final JointPose pose;
     private @Nullable AnimatedGeoModel prepared;
+    private @Nullable GeoRenderData data;
+    private @Nullable Vec3 eye;
+    private Vec3 shift = Vec3.ZERO;
     private boolean drawn;
 
-    private YsmFirstPerson(PlayerAnimatableCapability owner, boolean drawHands) {
+    private YsmFirstPerson(PlayerAnimatableCapability owner, boolean drawHands, JointPose pose) {
         this.owner = owner;
         this.drawHands = drawHands;
+        this.pose = pose;
     }
 
-    public static @Nullable Boolean drawIfPresent(LocalPlayer player, boolean drawHands, float partial,
-                                                   PoseStack stack, MultiBufferSource buffers, int light) {
-        var frame = forPlayer(player, drawHands);
-        return frame == null ? null : frame.draw(player, partial, stack, buffers, light);
-    }
-
-    private static @Nullable YsmFirstPerson forPlayer(LocalPlayer player, boolean drawHands) {
+    public static @Nullable YsmFirstPerson prepare(LocalPlayer player, float partial, boolean drawHands, JointPose pose, boolean sourcePass) {
         if (!YesSteveModel.isAvailable() || ClientConfig.DISABLE_SELF_MODEL.get()) return null;
         var owner = YsmClientAttachments.playerAnimatable(player).orElse(null);
-        // 模型可能仍由 YSM 工作线程持有，等待与取帧均交给其渲染器。
-        if (owner == null || !owner.isPresentationAllowed() || owner.getInstalledModelId() == null) return null;
-        return new YsmFirstPerson(owner, drawHands);
+        if (owner == null || !owner.isPresentationAllowed() || owner.getInstalledModelId() == null || owner.isSetupDeferred()) return null;
+        var frame = new YsmFirstPerson(owner, drawHands, pose);
+        var previous = current;
+        current = frame;
+        try {
+            // 由 YSM 等待并行任务。只在借用范围内读取原生姿态，不跨帧持有骨骼缓冲区。
+            owner.noteDrawRequested();
+            frame.data = owner.update(partial);
+            return owner.consumePrepared(frame.data, data -> frame.locate(player, partial, data, sourcePass)) ? frame : null;
+        } finally {
+            current = previous;
+        }
     }
 
+    private boolean locate(LocalPlayer player, float partial, GeoRenderData data, boolean sourcePass) {
+        if (data.ctx != BODY || data.animationData == null || !data.modelState.isValid()) return false;
+        var stack = new PoseStack();
+        var animation = data.animationData;
+        var renderer = (IMixinGeoReplacedEntityRenderer) RegisterEntityRenderersEvent.getPlayerRenderer();
+        renderer.sccore$setupRotations(player, stack, animation.lerpedAge, animation.lerpBodyRot, partial, player.getScale());
+        var vehicle = player.getVehicle();
+        if (vehicle != null) YsmClientAttachments.vehicleAnimatable(vehicle).ifPresent(mount -> {
+            mount.waitForRenderUpdate();
+            var rotation = mount.getRotation();
+            if (rotation != null) stack.mulPose(new Quaternionf().rotateZYX(rotation.z, 0, rotation.x).invert());
+        });
+        var base = stack.last().pose().translate(0, 0.01f, 0).scale(data.widthScale, data.heightScale, data.widthScale);
+        if (!sourcePass && PlayerBody.active(player)) shift = YsmBody.fit(player, data, player.getPosition(partial), base);
+        var state = data.modelState;
+        var model = state.getModel();
+        var bones = state.getNativeState().getBonePoses();
+        var layout = YsmPose.layout(model);
+        int index = layout.eye();
+        if (index >= 0 && bones.getBoneCount() == model.sortedBones().size()) {
+            var matrix = bones.getPose(index, new Matrix4f());
+            var bone = model.sortedBones().get(index);
+            YsmPose.toPivot(base, matrix, bone.pivot());
+            matrix.translate(0, -layout.eyeHeight() / 16, 0);
+            if (matrix.isFinite()) eye = shift.add(matrix.m30(), matrix.m31(), matrix.m32());
+        }
+        return true;
+    }
+
+    @Override public @Nullable Vec3 eye() { return eye; }
+
+    @Override
     public boolean draw(LocalPlayer player, float partial, PoseStack stack, MultiBufferSource buffers, int light) {
+        if (owner.getEntity() != player || data == null || ClientConfig.DISABLE_SELF_MODEL.get()) return false;
         var previous = current;
         current = this;
         try {
-            var renderer = RegisterEntityRenderersEvent.getPlayerRenderer();
-            renderer.render(player, player.getYRot(), partial, stack, buffers, light);
+            stack.translate(shift.x, shift.y, shift.z);
+            RegisterEntityRenderersEvent.getPlayerRenderer().render(player, player.getYRot(), partial, stack, buffers, light);
             return drawn && drawHands;
         } finally {
             current = previous;
         }
     }
 
+    // 仍由原渲染器派发取消事件、校验模型安装代及执行 consumePrepared，避免同帧二次求值。
+    public static @Nullable GeoRenderData preparedBody(PlayerAnimatableCapability owner, float partial) {
+        var frame = current;
+        if (frame == null || frame.owner != owner || frame.data == null || frame.data.partialTicks != partial) return null;
+        var data = frame.data;
+        frame.data = null;
+        return data;
+    }
+
     public static RenderContext context(RenderContext original) {
-        // 独立的第一人称快照由 YSM 隐藏头部，不能复用世界预取的全身快照。
-        return current != null && current.prepared == null && original.level() && !original.inventory() && !original.paperDoll()
+        return current != null && current.prepared == null && !original.inventory() && !original.paperDoll()
                 && !original.irisShadow() && !original.offScreen() ? BODY : original;
     }
 
-    static void prepared(PlayerAnimatableCapability owner, AnimatedGeoModel model) {
-        // 取帧后不再改写上下文，避免影响持物层内嵌套绘制的其他实体。
-        if (RenderSystem.isOnRenderThread() && current != null && current.owner == owner) current.prepared = model;
+    static @Nullable JointPose prepared(PlayerAnimatableCapability owner, AnimatedGeoModel model) {
+        if (!RenderSystem.isOnRenderThread() || current == null || current.owner != owner) return null;
+        current.prepared = model;
+        return current.pose;
     }
 
-    static @Nullable YsmFirstPerson frame(GeoRenderData data) {
+    private static @Nullable YsmFirstPerson frame(GeoRenderData data) {
         var frame = current;
         return frame != null && frame.owner == data.owner && data.ctx == BODY ? frame : null;
     }
@@ -93,7 +150,5 @@ public final class YsmFirstPerson {
         return frame;
     }
 
-    boolean drawsHands() {
-        return drawHands;
-    }
+    boolean drawsHands() { return drawHands; }
 }

@@ -3,6 +3,7 @@ package io.zershyan.sccore.features.animation;
 import io.zershyan.sccore.registry.attachment.AnimationLayers;
 import io.netty.buffer.Unpooled;
 import io.zershyan.sccore.features.animation.client.PoseChecks;
+import io.zershyan.sccore.features.animation.client.FirstPersonAimChecks;
 import io.zershyan.sccore.features.animation.client.vanilla.VanillaChecks;
 import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.api.animation.clip.AnimationJson;
@@ -26,9 +27,11 @@ public final class AnimationChecks {
     public static void main(String[] args) throws IOException {
         formats();
         layers();
+        headLimits();
         AnimationTrackChecks.run();
         PoseChecks.run();
         VanillaChecks.run();
+        FirstPersonAimChecks.run();
         YsmChecks.run();
         YsmGeometryChecks.run();
         HitboxChecks.run();
@@ -83,10 +86,60 @@ public final class AnimationChecks {
                 } else if (id.equals("am_stand_to_lying")) {
                     near(pose.resolve(ROOT, PITCH, 0), Math.PI / 2);
                     near(pose.resolve(ROOT, Y, 0), 9.970448);
+                    checkHead(pose, -10, 35, -45, 45);
                 } else {
                     near(pose.resolve(ROOT, PITCH, 0), 1.5704461);
                     near(pose.resolve(ROOT, ROLL, 0), Math.toRadians(-89.888684));
+                    checkHead(pose, -20, 25, -35, 10);
+                    var start = new AnimationPose();
+                    start.blend(asset, 0, 1);
+                    checkHead(start, -10, 35, -45, 45);
                 }
+            }
+        }
+    }
+
+    private static void checkHead(AnimationPose pose, int up, int down, int left, int right) {
+        near(pose.resolve(HEAD, PITCH, -1), Math.toRadians(up));
+        near(pose.resolve(HEAD, PITCH, 1), Math.toRadians(down));
+        near(pose.resolve(HEAD, YAW, -1), Math.toRadians(left));
+        near(pose.resolve(HEAD, YAW, 1), Math.toRadians(right));
+    }
+
+    private static void headLimits() throws IOException {
+        String json = """
+                {"format_version":1,"duration":10,"loop_from":2,"joints":{"head":{
+                  "pitch":[[0,-5],[10,15]],"pitch_min":[[0,-15]],"pitch_max":[[0,30],[10,10,"quad_in_out"]],
+                  "yaw":[[0,15],[10,-5]],"yaw_min":[[0,-40],[10,-20]],"yaw_max":[[0,10],[10,0,"step"]]
+                }}}
+                """;
+        var clip = AnimationJson.read(json);
+        check(clip.equals(AnimationJson.read(AnimationJson.write(clip))), "头部限位往返丢失");
+        var pose = new AnimationPose();
+        pose.blend(clip, 13, 1);
+        checkHead(pose, -10, 25, -25, 15);
+        near(pose.resolve(HEAD, YAW, 0.1f), Math.toRadians(5) + 0.1);
+        var displayed = new AnimationPose();
+        displayed.blend(clip, 0, 1);
+        displayed.approach(pose, 0.25f);
+        near(displayed.resolve(HEAD, PITCH_MAX, 0), Math.toRadians(20));
+        near(displayed.resolve(HEAD, YAW_MIN, 0), Math.toRadians(-30));
+        near(displayed.resolve(RIGHT_FOOT, PITCH_MAX, 0.5f), 0.5);
+        pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 8).build(), 0, 1);
+        near(pose.resolve(HEAD, PITCH, 1), Math.toRadians(8));
+        near(pose.resolve(HEAD, YAW, 1), Math.toRadians(15));
+        var partial = new AnimationPose();
+        partial.blend(clip, 2.5, 0.5f);
+        near(partial.resolve(HEAD, PITCH, 1), (1 + Math.toRadians(27.5)) / 2);
+        near(partial.resolve(HEAD, YAW, -1), (Math.toRadians(-25) - 1) / 2);
+        for (String invalid : new String[]{json.replace("head", "chest"), json.replace("\"pitch\"", "\"roll\""),
+                json.replace("-15", "-91"), json.replace("30]", "-30]"), json.replace("-40", "1"),
+                json.replace("\"yaw_max\":[[0,10]", "\"yaw_max\":[[0,181]")}) {
+            try {
+                AnimationJson.read(invalid);
+                throw new AssertionError("接受了非法头部限位：" + invalid);
+            } catch (IOException expected) {
+                check(expected.getMessage() != null, "非法限位应提供错误原因");
             }
         }
     }

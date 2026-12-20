@@ -9,6 +9,7 @@ import io.zershyan.sccore.compat.yes_steve_model.YsmBones;
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.api.animation.client.PlayerPose;
 import io.zershyan.sccore.api.animation.client.PlayerPoseApi;
+import io.zershyan.sccore.features.animation.JointTransform;
 import net.minecraft.client.player.AbstractClientPlayer;
 import org.joml.Matrix4f;
 import org.joml.Vector3fc;
@@ -23,7 +24,7 @@ import java.util.function.BooleanSupplier;
 public final class YsmPose {
     private static final Map<GeoModel, Layout> LAYOUTS = new WeakHashMap<>();
 
-    record Layout(Joint[] joints, BitSet head, BitSet arms) {
+    record Layout(Joint[] joints, BitSet head, BitSet arms, int eye, float eyeHeight) {
         boolean visible(int index, boolean drawHands) {
             return !head.get(index) && (drawHands || !arms.get(index));
         }
@@ -87,10 +88,14 @@ public final class YsmPose {
         var arms = new BitSet();
         var indices = new HashMap<String, Integer>();
         boolean hasRoot = false;
+        int locator = -1, skull = -1, allHead = -1;
         for (int i = 0; i < bones.size(); i++) {
             var bone = bones.get(i);
             var name = YsmBones.normalized(bone.name());
             joints[i] = YsmBones.joint(name);
+            if (name.equals("viewlocator")) locator = i;
+            if (joints[i] == Joint.HEAD) skull = i;
+            if (name.equals("allhead")) allHead = i;
             if (joints[i] == Joint.ROOT) hasRoot = true;
             // YSM 的绘制顺序中父骨先于子骨，头发、帽子和袖子继承父级过滤。
             var parent = indices.get(bone.parent());
@@ -103,6 +108,14 @@ public final class YsmPose {
                 if (YsmBones.normalized(bones.get(i).name()).equals("root")) joints[i] = Joint.ROOT;
             }
         }
-        return new Layout(joints, head, arms);
+        int pivot = skull >= 0 ? skull : allHead;
+        if (pivot < 0) return new Layout(joints, head, arms, locator, 0);
+        // 定位器只提供头骨内的眼高，不能用它的前移或独立动画把相机拉离头骨。
+        float height = JointTransform.EYE;
+        if (locator >= 0 && head.get(locator)) {
+            float local = bones.get(locator).pivot().y() - bones.get(pivot).pivot().y();
+            if (local > 0 && Float.isFinite(local)) height = local;
+        }
+        return new Layout(joints, head, arms, pivot, height);
     }
 }

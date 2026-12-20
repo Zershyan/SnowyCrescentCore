@@ -10,6 +10,7 @@ import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -23,6 +24,8 @@ final class FirstPersonChecks {
         headPose();
         bodyParts();
         smooth();
+        crouching();
+        lyingTurn();
         angles();
     }
 
@@ -36,20 +39,19 @@ final class FirstPersonChecks {
         stack.scale(-0.9375f, -0.9375f, 0.9375f);
         stack.translate(0, -1.501f, 0);
         var base = new Matrix4f(stack.last().pose());
-        var eye = HeadCameraTransform.eye(base, 0);
+        var eye = HeadCameraTransform.eye(base);
         near(eye.y, 1.61959);
-        near(eye.z, 0.234375);
-        for (int degrees : new int[]{-90, -45, 45, 70, 86, 90}) {
+        near(eye.z, 0);
+        for (int degrees : new int[]{-90, -45, 0, 45, 70, 86, 90}) {
             float pitch = degrees * Mth.DEG_TO_RAD;
             var pitched = new Matrix4f(base).rotateX(pitch);
-            var looking = HeadCameraTransform.eye(pitched, pitch);
-            near(looking.y, eye.y);
+            var looking = HeadCameraTransform.eye(pitched);
+            near(looking.y, base.m31() + Math.cos(pitch) * (eye.y - base.m31()));
             near(looking.x, eye.x);
-            if (degrees < 0) near(looking.z, eye.z);
-            else check(looking.z > eye.z && looking.z < 0.3f, "低头眼位应避开衣领且不超过玩家前缘");
+            near(looking.z, Math.sin(pitch) * (eye.y - base.m31()));
         }
         var mouse = new Quaternionf().rotationYXZ(Mth.PI - 0.4f, -0.2f, -0.1f);
-        near(Math.abs(HeadCameraTransform.rotation(base, base, mouse).dot(mouse)), 1);
+        near(Math.abs(HeadCameraTransform.rotation(base, base, mouse, 0).dot(mouse)), 1);
 
         model.head.setRotation(0.2f, 0.4f, 0);
         model.head.visible = false;
@@ -63,13 +65,23 @@ final class FirstPersonChecks {
                 .rotateX(45 * Mth.DEG_TO_RAD).translate(0, -0.375f, 0).rotateY(-25 * Mth.DEG_TO_RAD)
                 .translate(0.125f, -0.375f, 0).rotateY(0.4f);
         check(actual.equals(expected, 1e-5f), "头部没有复用根、腰、胸与稀疏头部通道");
-        float pitch = pose.resolve(HEAD, PITCH, model.head.xRot);
-        near(HeadCameraTransform.eye(actual, pitch).distance(HeadCameraTransform.eye(expected, 0)), 0);
+        near(HeadCameraTransform.eye(actual).distance(HeadCameraTransform.eye(expected)), 0);
         near(model.head.xRot, 0.2);
         check(!model.head.visible && VanillaAnimation.current() == null, "相机采样污染了渲染状态");
-        var rotation = HeadCameraTransform.rotation(reference, actual, mouse);
+        var rotation = HeadCameraTransform.rotation(reference, actual, mouse, 0);
         var forward = expected.transformDirection(0, 0, -1, new Vector3f()).normalize();
         near(rotation.transform(new Vector3f(0, 0, -1)).distance(forward), 0);
+
+        pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 3).key(HEAD, PITCH_MAX, 0, 7)
+                .key(HEAD, YAW, 0, -5).key(HEAD, YAW_MAX, 0, 20).build(), 0, 1);
+        stack.setIdentity();
+        stack.mulPose(base);
+        animation.root(stack);
+        animation.head(stack);
+        expected.rotateY(15 * Mth.DEG_TO_RAD - 0.4f).rotateX(10 * Mth.DEG_TO_RAD);
+        check(stack.last().pose().equals(expected, 1e-5f), "复合姿势的转角范围必须在头骨局部计算");
+        near(model.head.xRot, 0.2);
+        near(model.head.yRot, 0.4);
     }
 
     private static void bodyParts() {
@@ -140,6 +152,40 @@ final class FirstPersonChecks {
         near(Math.abs(a.resolve(HEAD, ROLL, 0)), Math.PI);
         a.approach(rest, 1);
         check(a.isEmpty(), "切换视角后仍有残留");
+    }
+
+    private static void crouching() {
+        var crouch = new HeadCameraTransform.Crouch();
+        var standing = new Vec3(0, 1.62, 0);
+        var down = new Vec3(0, 1.25, 0);
+        check(crouch.apply(standing, false, 0).equals(standing), "初始眼位不应从零爬升");
+        var first = crouch.apply(down, true, 0.25f);
+        check(first.y > 1.55 && first.y < standing.y, "潜行首帧跳变");
+        var up = crouch.apply(standing, false, 0.25f);
+        check(up.y > first.y && up.y < standing.y, "快速松开潜行不应跳到目标");
+        for (int i = 0; i < 25; i++) crouch.apply(down, true, 1);
+        check(crouch.apply(down, true, 1).equals(down), "潜行没有收敛");
+        var tilted = down.add(0.3, -0.1, 0.2);
+        check(crouch.apply(tilted, true, 0.1f).equals(tilted), "非潜行变化不应延迟");
+        crouch.reset();
+        check(crouch.apply(standing, false, 0).equals(standing), "换角色残留潜行过渡");
+        crouch.apply(standing, true, 0.5f);
+        var delayed = crouch.apply(down.add(0, -0.2, 0.3), true, 1);
+        check(delayed.distanceTo(standing) < 0.2 && delayed.y < standing.y, "模型晚一帧下蹲时眼位跳变");
+        crouch.apply(delayed, false, 0.5f);
+        check(crouch.apply(standing, false, 0).distanceTo(delayed) < 1e-6, "暂停期间起身不应提前移动");
+    }
+
+    private static void lyingTurn() {
+        var pose = new Quaternionf().rotationZYX(-Mth.HALF_PI, 0, Mth.HALF_PI);
+        for (int degrees = -180; degrees <= 180; degrees += 15) {
+            float yaw = degrees * Mth.DEG_TO_RAD;
+            var reference = new Matrix4f().rotateY(-yaw);
+            var animated = new Matrix4f(reference).rotate(pose);
+            var input = new Quaternionf().rotationYXZ(-yaw, -0.3f, 0);
+            var actual = HeadCameraTransform.rotation(reference, animated, input, yaw);
+            near(Math.abs(actual.dot(new Quaternionf(pose).mul(input))), 1);
+        }
     }
 
     private static void angles() {

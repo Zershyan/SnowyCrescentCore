@@ -14,6 +14,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 
 public final class ClientBody {
@@ -28,19 +29,14 @@ public final class ClientBody {
     public static void prepare(AbstractClientPlayer player, PlayerModel<?> model, PoseStack stack, JointPose pose, float partial) {
         if (!PlayerPoseFrames.drawing(player, stack) || !PlayerBody.active(player)) return;
         var position = player.getPosition(partial);
-        if (reuse(player, VanillaBody.model(slim(player)), position, stack)) return;
-        var base = local(stack, position);
-        var shift = fit(player, model, base, pose, position);
-        translate(stack, shift);
+        var cached = cachedOffset(player, VanillaBody.model(slim(player)), position);
+        translate(stack, cached != null ? cached : fit(player, model, local(stack, position), pose, position));
     }
 
-    public static boolean reuse(AbstractClientPlayer player, Object model, Vec3 position, PoseStack stack) {
+    public static @Nullable Vec3 cachedOffset(AbstractClientPlayer player, Object model, Vec3 position) {
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         boolean distant = !player.isLocalPlayer() && camera.distanceToSqr(position) > 32 * 32;
-        var offset = PlayerBody.cachedOffset(player, model, distant);
-        if (offset == null) return false;
-        translate(stack, offset);
-        return true;
+        return PlayerBody.cachedOffset(player, model, distant);
     }
 
     public static Vec3 fit(AbstractClientPlayer player, PlayerModel<?> model, Matrix4f root, JointPose pose, Vec3 position) {

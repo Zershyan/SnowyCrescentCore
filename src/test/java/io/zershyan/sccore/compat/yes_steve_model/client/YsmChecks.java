@@ -19,6 +19,7 @@ import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 public final class YsmChecks {
     public static void run() {
         firstPerson();
+        limitedHead();
         var base = new Matrix4f().translation(3, -2, 5).rotateY(0.8f).scale(1, 0.6f, 1);
         var parent = new Matrix4f().translate(0.125f, 0.25f, 0).rotateX(0.3f);
         var bonePose = new Matrix4f(parent).rotateZ(0.6f);
@@ -68,12 +69,38 @@ public final class YsmChecks {
         }
     }
 
+    private static void limitedHead() {
+        var proto = BoneProto.newBuilder().setName("Head").addPivot(0, 0, 0).addRotate(0.1f, 0.2f, 0).build();
+        var bone = new AnimatedGeoBone(new GeoBone(proto, null), new float[AnimatedGeoModel.BONE_ATTRIBUTE_COUNT], 0);
+        bone.setRotation(-0.7f, 1, 0.4f);
+        var pose = new AnimationPose();
+        pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 20)
+                .key(HEAD, YAW, 0, 15).key(HEAD, YAW_MIN, 0, -30).build(), 0, 1);
+        new YsmRig(List.of(bone)).extract(pose, () -> {
+            near(bone.getRotationX(), 0.1 - Math.toRadians(25));
+            near(bone.getRotationY(), 0.2 + Math.toRadians(15));
+            near(bone.getRotationZ(), 0.4);
+            return true;
+        });
+        near(bone.getRotationX(), -0.7);
+        near(bone.getRotationY(), 1);
+    }
+
     private static void firstPerson() {
         var bones = List.of(bone("Root", ""), bone("AllBody", "Root"), bone("UpperBody", "AllBody"),
                 bone("AllHead", "UpperBody"), bone("Head", "AllHead"), bone("Hair", "Head"),
                 bone("LeftArm", "UpperBody"), bone("LeftForeArm", "LeftArm"), bone("Sleeve", "LeftForeArm"),
                 bone("RightArm", "UpperBody"), bone("RightHandLocator", "RightArm"), bone("RightLeg", "AllBody"));
         var layout = YsmPose.layout(bones);
+        check(layout.eye() == 4 && !layout.visible(layout.eye(), true), "必须在隐藏前取到 Head 支点");
+        near(layout.eyeHeight(), 3.625);
+        var locator = bone("ViewLocator", "Head");
+        locator.pivot().set(1, 7, -14);
+        var tall = YsmPose.layout(List.of(bone("Head", ""), locator));
+        check(tall.eye() == 0 && tall.eyeHeight() == 7, "定位器只能调整眼高，镜头应留在真实头骨上");
+        check(YsmPose.layout(List.of(bone("ViewLocator", ""))).eye() == 0, "无头骨时应保留定位器回退");
+        check(YsmPose.layout(List.of(bone("AllHead", ""))).eye() == 0, "只有 AllHead 时应使用其支点");
+        check(YsmPose.layout(List.of(bone("Root", ""))).eye() == -1, "缺头模型不能绑定到脚底");
         check(layout.joints()[0] == null && layout.joints()[1] == ROOT && layout.joints()[4] == HEAD,
                 "YSM 第一人称不能改变全身关节映射");
         for (int i = 0; i < bones.size(); i++) {

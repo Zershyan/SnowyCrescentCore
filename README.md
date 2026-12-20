@@ -23,6 +23,7 @@
 
 - `root` 以髋部为中心作用于全身，`waist`、`chest`、`head` 为腰、胸、头。左右关节用 `left_` / `right_` 加 `arm`、`forearm`、`hand`、`leg`、`shin`、`foot`。
 - `x/y/z` 为局部像素偏移，方向为玩家左、下、后；`pitch/yaw/roll` 为绕 X/Y/Z 的角度。每个通道按 tick 严格递增，元组为 `[tick, 值, 可选的入段缓动]`，支持 `linear`（默认）、`step` 和 `quad_in_out`。未写通道保留基础动作。不写 `loop_from` 时播到末帧后保持，直到播放期结束。
+- `joints.head` 可在 `pitch`（XRot）和 `yaw`（相对身体的 YRot）之外分别添加 `pitch_min` / `pitch_max`、`yaw_min` / `yaw_max` 关键帧。它们限制的是**相对当前动画角度的额外转动**，不是世界朝向。例如 `"pitch":[[0,5]],"pitch_min":[[0,-10]],"pitch_max":[[0,25]]` 允许头部在 −5° 至 30° 间转动。下限不大于零，上限不小于零，俯仰范围不超过 ±90°，偏航不超过 ±180°。限位须有对应的旋转轨；省略的一侧为零。满权重时只写旋转轨会锁定该轴，未写旋转轨的轴保持自由。
 
 ```java
 var animations = SCCoreApi.animations(player);

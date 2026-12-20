@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.zershyan.sccore.features.cinematics.server.CinematicServer;
+import io.zershyan.sccore.features.hitbox.InteractionRay;
 import io.zershyan.sccore.features.hitbox.MeleeInput;
 import io.zershyan.sccore.features.hitbox.PlayerBody;
 import io.zershyan.sccore.features.hitbox.PlayerContacts;
@@ -16,10 +17,15 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.phys.AABB;
 import org.objectweb.asm.Opcodes;
@@ -114,6 +120,15 @@ public abstract class MixinServerGamePacketListenerImpl {
     @Inject(method = "handlePlayerAction", at = @At("HEAD"), cancellable = true)
     private void sccore$blockActions(ServerboundPlayerActionPacket packet, CallbackInfo ci) {
         sccore$acknowledgeLocked(packet.getSequence(), ci);
+    }
+
+    @WrapOperation(method = "handleUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayerGameMode;useItem(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResult;"))
+    private InteractionResult sccore$useItem(ServerPlayerGameMode mode, ServerPlayer actor, Level level, ItemStack stack,
+                                             InteractionHand hand, Operation<InteractionResult> original,
+                                             @Local(argsOnly = true) ServerboundUseItemPacket packet) {
+        var ray = InteractionRay.take(actor, true, packet.getSequence());
+        if (ray == null) return original.call(mode, actor, level, stack, hand);
+        return ray.useItem(actor, () -> original.call(mode, actor, level, stack, hand), null);
     }
 
     @Inject(method = "handleUseItem", at = @At("HEAD"), cancellable = true)
