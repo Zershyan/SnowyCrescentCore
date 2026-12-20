@@ -42,6 +42,24 @@ public final class FirstPersonAimChecks {
         pose.blend(AnimationClip.builder(1).key(HEAD, YAW, 0, 90).build(), 0, 1);
         check(HeadLook.of(pose).pitchLocked() && HeadLook.of(pose).yawLocked(), "完整头部约束失效");
         limitedTurn();
+        halfTurn();
+    }
+
+    private static void halfTurn() {
+        for (int sign : new int[]{1, -1}) {
+            var pose = halfTurnPose(sign);
+            var look = HeadLook.of(pose);
+            float end = (float) look.turnYaw(0, 2000 * sign) * 0.15f;
+            near(end, 180 * sign);
+            for (float angle : new float[]{end, -end, end + 360, Math.nextUp(end), Math.nextDown(end)}) {
+                near(pose.resolve(HEAD, YAW, (float) Math.toRadians(angle)), Math.toRadians(10 + 180 * sign));
+                near((float) look.turnYaw(angle, sign * 20), 0);
+                near((float) look.turnYaw(angle, -sign * 20), -sign * 20);
+            }
+            float reverse = end + (float) look.turnYaw(end, -sign * 20) * 0.15f;
+            near(pose.resolve(HEAD, YAW, (float) Math.toRadians(reverse)), Math.toRadians(10 + 177 * sign));
+            near(pose.resolve(HEAD, YAW, (float) Math.toRadians(-179 * sign)), Math.toRadians(10));
+        }
     }
 
     private static void limitedTurn() {

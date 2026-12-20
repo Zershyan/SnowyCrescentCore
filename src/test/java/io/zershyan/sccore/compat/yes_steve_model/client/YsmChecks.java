@@ -76,7 +76,8 @@ public final class YsmChecks {
         var pose = new AnimationPose();
         pose.blend(AnimationClip.builder(1).key(HEAD, PITCH, 0, 5).key(HEAD, PITCH_MAX, 0, 20)
                 .key(HEAD, YAW, 0, 15).key(HEAD, YAW_MIN, 0, -30).build(), 0, 1);
-        new YsmRig(List.of(bone)).extract(pose, () -> {
+        var rig = new YsmRig(List.of(bone));
+        rig.extract(pose, () -> {
             near(bone.getRotationX(), 0.1 - Math.toRadians(25));
             near(bone.getRotationY(), 0.2 + Math.toRadians(15));
             near(bone.getRotationZ(), 0.4);
@@ -84,6 +85,13 @@ public final class YsmChecks {
         });
         near(bone.getRotationX(), -0.7);
         near(bone.getRotationY(), 1);
+        for (int sign : new int[]{1, -1}) {
+            bone.setRotation(0, 0.2f + sign * (float) Math.PI, 0);
+            rig.extract(halfTurnPose(sign), () -> {
+                near(bone.getRotationY(), 0.2 - Math.toRadians(10 + sign * 180));
+                return true;
+            });
+        }
     }
 
     private static void firstPerson() {
