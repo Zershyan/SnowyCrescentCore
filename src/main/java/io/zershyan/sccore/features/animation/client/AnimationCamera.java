@@ -15,7 +15,8 @@ import static io.zershyan.sccore.features.animation.AnimationTimeline.sample;
 import static io.zershyan.sccore.api.animation.clip.AnimationClip.CameraChannel.*;
 
 /** 遮挡检测从人物向镜头位置发射，不受自定义取景角度影响。 */
-public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPitch, float yaw, float pitch, float roll) {
+public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPitch, float yaw, float pitch, float roll,
+                              AnimationTimeline timeline, double tick) {
     private static @Nullable AnimationTimeline current(@Nullable LocalPlayer player) {
         if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()
                 || Minecraft.getInstance().getCameraEntity() != player || CinematicClientHandler.locked()) return null;
@@ -42,10 +43,16 @@ public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPi
         var mc = Minecraft.getInstance();
         var player = mc.player;
         if (camera != mc.gameRenderer.getMainCamera() || player == null || camera.getEntity() != player) return original;
-        var timeline = current(player);
-        if (timeline == null) return original;
+        return CameraTransition.fov(player, original);
+    }
+
+    double fieldOfView(double fallback) {
         var keys = timeline.clip().camera().get(FOV);
-        return keys == null ? original : sample(keys, timeline.tick(player.level().getGameTime(), camera.getPartialTickTime()), 0);
+        return keys == null ? fallback : sample(keys, tick, 0);
+    }
+
+    boolean cutAfter(AnimationCamera previous) {
+        return !timeline.equals(previous.timeline) || timeline.crossedCut(timeline.clip().camera().values(), previous.tick, tick);
     }
 
     public static AnimationCamera at(AnimationTimeline timeline, double tick, Vec3 feet, float facing, float eyeHeight) {
@@ -58,7 +65,7 @@ public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPi
         float aimPitch = (float) Math.toDegrees(Math.atan2(offset.y, horizontal));
         float yaw = tracks.containsKey(YAW) ? facing + sample(tracks.get(YAW), tick, 0) : aimYaw;
         return new AnimationCamera(feet.add(0, height, 0), offset, aimYaw, aimPitch,
-                yaw, sample(tracks.get(PITCH), tick, aimPitch), sample(tracks.get(ROLL), tick, 0));
+                yaw, sample(tracks.get(PITCH), tick, aimPitch), sample(tracks.get(ROLL), tick, 0), timeline, tick);
     }
 
     public Vec3 position(float maxDistance) {

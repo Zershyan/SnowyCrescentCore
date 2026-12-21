@@ -53,16 +53,42 @@ public record AnimationTimeline(AnimationClip clip, Playback playback) {
         return keys == null ? fallback : sample(keys, tick);
     }
 
-    static float sample(List<Key> keys, double tick) {
-        if (tick <= keys.getFirst().tick()) return keys.getFirst().value();
-        if (tick >= keys.getLast().tick()) return keys.getLast().value();
-        int low = 0, high = keys.size() - 1;
+    private static int nextKey(List<Key> keys, double tick) {
+        int low = 0, high = keys.size();
         while (low + 1 < high) {
             int mid = (low + high) >>> 1;
             if (keys.get(mid).tick() <= tick) low = mid;
             else high = mid;
         }
-        Key a = keys.get(low), b = keys.get(high);
+        return high;
+    }
+
+    public boolean crossedCut(Iterable<List<Key>> tracks, double from, double to) {
+        if (from == to) return false;
+        int loop = clip.loopFrom();
+        if (to < from && loop < 0) return true;
+        for (var keys : tracks) {
+            if (keys.size() < 2) continue;
+            if (to < from && (keys.getLast().value() != sample(keys, loop) || crossedStep(keys, from, clip.duration()))) return true;
+            if (crossedStep(keys, to < from ? loop : from, to)) return true;
+        }
+        return false;
+    }
+
+    private static boolean crossedStep(List<Key> keys, double from, double to) {
+        if (keys.getLast().tick() <= from) return false;
+        for (int i = nextKey(keys, from); i < keys.size() && keys.get(i).tick() <= to; i++) {
+            var key = keys.get(i);
+            if (key.easing() == AnimationClip.Easing.STEP && key.value() != keys.get(i - 1).value()) return true;
+        }
+        return false;
+    }
+
+    static float sample(List<Key> keys, double tick) {
+        if (tick <= keys.getFirst().tick()) return keys.getFirst().value();
+        if (tick >= keys.getLast().tick()) return keys.getLast().value();
+        int high = nextKey(keys, tick);
+        Key a = keys.get(high - 1), b = keys.get(high);
         float t = (float) ((tick - a.tick()) / (b.tick() - a.tick()));
         float progress = switch (b.easing()) {
             case LINEAR -> t;

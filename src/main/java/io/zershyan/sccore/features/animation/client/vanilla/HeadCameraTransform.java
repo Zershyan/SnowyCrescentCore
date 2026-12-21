@@ -1,6 +1,7 @@
 package io.zershyan.sccore.features.animation.client.vanilla;
 
 import io.zershyan.sccore.features.animation.JointTransform;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
@@ -9,7 +10,7 @@ import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 
-record HeadCameraTransform(float yaw, float pitch, float roll) {
+public record HeadCameraTransform(float yaw, float pitch, float roll) {
     static final class Crouch {
         private @Nullable Vec3 last;
         private Vec3 correction = Vec3.ZERO;
@@ -52,7 +53,15 @@ record HeadCameraTransform(float yaw, float pitch, float roll) {
         return delta.rotateLocalY(bodyTurn).rotateY(-bodyTurn).mul(camera).normalize();
     }
 
-    static HeadCameraTransform from(Quaternionfc view, HeadCameraTransform previous) {
+    public Quaternionf rotation() {
+        return new Quaternionf().rotationYXZ(Mth.PI - yaw * Mth.DEG_TO_RAD, -pitch * Mth.DEG_TO_RAD, -roll * Mth.DEG_TO_RAD);
+    }
+
+    public Vec3 behind(double distance) {
+        return new Vec3(rotation().transform(new Vector3f(0, 0, (float) distance)));
+    }
+
+    public static HeadCameraTransform from(Quaternionfc view, HeadCameraTransform previous) {
         var matrix = new Matrix3f().rotation(view);
         double cosPitch = Math.hypot(matrix.m20(), matrix.m22());
         double x = Math.atan2(-matrix.m21(), cosPitch);

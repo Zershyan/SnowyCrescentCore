@@ -43,6 +43,7 @@ public final class FirstPersonAimChecks {
         check(HeadLook.of(pose).pitchLocked() && HeadLook.of(pose).yawLocked(), "完整头部约束失效");
         limitedTurn();
         halfTurn();
+        CameraTransitionChecks.run();
     }
 
     private static void halfTurn() {
