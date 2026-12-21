@@ -72,15 +72,19 @@ public record HeadLook(Axis horizontal, Axis vertical) {
 
     public static void reset() { owner = null; }
 
+    static boolean orbiting(LocalPlayer player) { return owner == player; }
+
     private boolean orbit(LocalPlayer player) {
-        if ((horizontal == FREE_AXIS && vertical == FREE_AXIS) || Minecraft.getInstance().options.getCameraType().isFirstPerson()) {
+        var type = Minecraft.getInstance().options.getCameraType();
+        if ((horizontal == FREE_AXIS && vertical == FREE_AXIS) || type.isFirstPerson()) {
             reset();
             return false;
         }
         if (owner != player) {
             owner = player;
-            yaw = player.getYRot();
-            pitch = player.getXRot();
+            var current = CameraTransition.orbitAngles(player, type);
+            yaw = current == null ? player.getYRot() : current.yaw() - (type.isMirrored() ? 180 : 0);
+            pitch = current == null ? player.getXRot() : current.pitch() * (type.isMirrored() ? -1 : 1);
         }
         return true;
     }

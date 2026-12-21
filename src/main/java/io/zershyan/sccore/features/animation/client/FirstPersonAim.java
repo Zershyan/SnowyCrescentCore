@@ -1,7 +1,6 @@
 package io.zershyan.sccore.features.animation.client;
 
 import io.zershyan.sccore.features.hitbox.InteractionRay;
-import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import io.zershyan.sccore.registry.config.ClientConfig;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -23,17 +22,21 @@ public final class FirstPersonAim {
     private static @Nullable InteractionRay picking;
     private static boolean vanillaEyes;
 
+    private static boolean canAim(LocalPlayer player) {
+        // 睡眠禁用眼位拾取，但不打断动画镜头和视场角的交接。
+        return !player.isSleeping() && AnimationCamera.localView(player);
+    }
+
     public static boolean enabled(LocalPlayer player) {
-        var mc = Minecraft.getInstance();
-        return mc.player == player && mc.getCameraEntity() == player && mc.level == player.level()
-                && player.isAlive() && !player.isRemoved() && !player.isSleeping() && !player.isSpectator()
-                && ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get()
-                && !CinematicClientHandler.controlsCamera() && !AnimationCamera.active();
+        return canAim(player) && ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get() && !AnimationCamera.active();
     }
 
     public static boolean deferPick() {
         var mc = Minecraft.getInstance();
-        return mc.player != null && mc.options.getCameraType().isFirstPerson() && enabled(mc.player);
+        var player = mc.player;
+        if (player == null) return false;
+        if (CameraTransition.needsPick(player)) return canAim(player);
+        return mc.options.getCameraType().isFirstPerson() && enabled(player);
     }
 
     public static void clear() { displayed = null; }

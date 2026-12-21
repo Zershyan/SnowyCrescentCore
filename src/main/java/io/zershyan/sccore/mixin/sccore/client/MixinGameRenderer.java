@@ -60,8 +60,9 @@ public abstract class MixinGameRenderer {
     }
 
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"))
-    private boolean sccore$cinematicHands(CameraType type, Operation<Boolean> original) {
-        return CinematicClientHandler.controlsCamera() ? CinematicClientHandler.localEyes() : original.call(type);
+    private boolean sccore$firstPersonView(CameraType type, Operation<Boolean> original) {
+        if (CinematicClientHandler.controlsCamera()) return CinematicClientHandler.localEyes();
+        return FirstPersonHandler.firstPerson(original.call(type));
     }
 
     @WrapMethod(method = "renderLevel")
