@@ -117,7 +117,7 @@ public final class CameraTransition {
         var mc = Minecraft.getInstance();
         if (camera != mc.gameRenderer.getMainCamera()) return null;
         var player = mc.player;
-        if (player == null || camera.getEntity() != player || !FirstPersonAim.localView(player)) {
+        if (player == null || camera.getEntity() != player || !AnimationCamera.localView(player)) {
             reset();
             return null;
         }

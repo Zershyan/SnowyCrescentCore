@@ -30,7 +30,33 @@ final class CameraTransitionChecks {
         interrupt();
         orbit();
         cameraKeys();
+        sleepHandoff();
         limitKeys();
+    }
+
+    private static void sleepHandoff() {
+        var clip = AnimationClip.builder(20)
+                .camera(AnimationClip.CameraChannel.X, 0, 2).camera(AnimationClip.CameraChannel.Y, 0, 2)
+                .camera(AnimationClip.CameraChannel.YAW, 0, 60).camera(AnimationClip.CameraChannel.PITCH, 0, 0)
+                .camera(AnimationClip.CameraChannel.FOV, 0, 45).build();
+        var timeline = new AnimationTimeline(clip, new Playback(ResourceLocation.parse("test:sleep"), 0, 0, -1, 1, 1));
+        var transition = new CameraTransition();
+        transition.advance(new Frame(Vec3.ZERO, new HeadCameraTransform(0, 0, 0), 0, false), false, 0, OPEN);
+        transition.fieldOfView(70);
+        AnimationCamera previous = null;
+        for (int i = 0; i <= 10; i++) {
+            float height = i >= 2 && i < 9 ? 0.2f : 1.62f;
+            var shot = AnimationCamera.at(timeline, i * 0.75, Vec3.ZERO, 0, height);
+            var angles = new HeadCameraTransform(shot.yaw(), shot.pitch(), shot.roll());
+            var target = new Frame(shot.position(10).subtract(0, height, 0), angles, 0, true);
+            var frame = transition.advance(target, previous == null || shot.cutAfter(previous), 0.75f, OPEN);
+            double amount = frame.offset().x / 2;
+            if (i == 4) near((float) amount, 0.5);
+            near(frame.angles().yaw() / 60, amount);
+            near((float) transition.fieldOfView(shot.fieldOfView(70)), Mth.lerp(amount, 70, 45));
+            if (i >= 8) check(frame == target, "入睡或起身不应中断同一动画镜头");
+            previous = shot;
+        }
     }
 
     private static void limitKeys() {

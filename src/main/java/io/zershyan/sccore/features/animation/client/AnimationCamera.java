@@ -17,9 +17,15 @@ import static io.zershyan.sccore.api.animation.clip.AnimationClip.CameraChannel.
 /** 遮挡检测从人物向镜头位置发射，不受自定义取景角度影响。 */
 public record AnimationCamera(Vec3 focus, Vec3 offset, float aimYaw, float aimPitch, float yaw, float pitch, float roll,
                               AnimationTimeline timeline, double tick) {
+    static boolean localView(LocalPlayer player) {
+        var mc = Minecraft.getInstance();
+        return mc.player == player && mc.getCameraEntity() == player && mc.level == player.level()
+                && player.isAlive() && !player.isRemoved() && !player.isSpectator()
+                && !CinematicClientHandler.controlsCamera();
+    }
+
     private static @Nullable AnimationTimeline current(@Nullable LocalPlayer player) {
-        if (player == null || !player.isAlive() || player.isRemoved() || player.isSpectator()
-                || Minecraft.getInstance().getCameraEntity() != player || CinematicClientHandler.locked()) return null;
+        if (player == null || !localView(player) || CinematicClientHandler.locked()) return null;
         var synced = player.getExistingData(SCCAttachments.SYNCED).orElse(AnimationLayers.EMPTY);
         var local = player.getExistingData(SCCAttachments.LOCAL).orElse(AnimationLayers.EMPTY);
         return synced.select(local, player.level().getGameTime(), AnimationClient.clips(), clip -> !clip.camera().isEmpty());
