@@ -36,6 +36,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
@@ -310,6 +311,46 @@ public final class HitboxGameTests {
             if (i == 16) test.assertTrue(player.onGround() && Math.abs(player.getY() - start.y - 1.0 / 16) < 1e-6, "未踏上草方块");
         }
         test.assertTrue(player.onGround() && player.position().distanceToSqr(start) < 1e-10, "未落回草径");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void sneakFromPathToGrass(GameTestHelper test) {
+        var player = actor(test);
+        var start = placeOnPath(test, player);
+        player.setShiftKeyDown(true);
+        player.setPose(Pose.CROUCHING);
+        for (int i = 1; i <= 20; i++) {
+            player.walkAnimation.setSpeed(i % 2 == 0 ? 0.2f : 0);
+            PlayerBody.render(player, PlayerBody.vanilla(player, PlayerBody.REST, false));
+            player.move(MoverType.SELF, new Vec3(0, -0.08, 0.05));
+            test.assertTrue(player.onGround() && !player.horizontalCollision && Math.abs(player.getZ() - start.z - i * 0.05) < 1e-6,
+                    "潜行踏上草方块时卡脚或回退：第 " + i + " 步");
+        }
+        test.assertTrue(Math.abs(player.getY() - start.y - 1.0 / 16) < 1e-6, "潜行未踏上草方块");
+        test.succeed();
+    }
+
+    @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", skyAccess = true)
+    public static void fallAlongBrokenWall(GameTestHelper test) {
+        var ground = floor(test);
+        var wall = ground.east().above(2);
+        test.getLevel().setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+        test.getLevel().setBlockAndUpdate(wall.above(2), Blocks.STONE.defaultBlockState());
+        var player = actor(test);
+        double floorY = ground.getY() + 1;
+        player.setPos(wall.getX() - player.getBbWidth() / 2.0, floorY + 4, ground.getZ() + 0.5);
+        player.setOnGround(false);
+        for (int i = 1; i <= 14; i++) {
+            player.move(MoverType.SELF, new Vec3(0.04, -0.3, 0));
+            if (i == 4) {
+                var ledge = new AABB(wall.above(2));
+                test.assertTrue(!player.getBoundingBox().intersects(ledge) && PlayerContacts.touches(player, ledge),
+                        "应仅有伸出的手臂碰到墙面凸起");
+            }
+            test.assertTrue(Math.abs(player.getY() - floorY - Math.max(0, 4 - i * 0.3)) < 1e-6 && player.onGround() == (i == 14),
+                    "贴断层墙下落被截停或未落地：第 " + i + " 步");
+        }
         test.succeed();
     }
 

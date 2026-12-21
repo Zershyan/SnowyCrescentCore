@@ -103,6 +103,16 @@ public final class YsmGeometry {
                 if (skull != null && isSkull(skull.bounds(), box.bounds())) box = skull;
             }
             if (box == null) continue;
+            if (mesh == null && (joint == Joint.LEFT_SHIN || joint == Joint.RIGHT_SHIN)) {
+                var foot = joint == Joint.LEFT_SHIN ? Joint.LEFT_FOOT : Joint.RIGHT_FOOT;
+                var sole = anatomy.containsKey(foot) ? null : findSole(source.cubes, box.bounds());
+                if (sole != null) {
+                    var shin = box.bounds().setMinY(sole.bounds().maxY);
+                    parts.add(new Bone(source.node.name, joint, fromBounds(shin)));
+                    parts.add(new Bone(source.node.name, foot, sole));
+                    continue;
+                }
+            }
             head |= joint == Joint.HEAD;
             torso |= joint == Joint.CHEST || joint == Joint.WAIST;
             parts.add(new Bone(source.node.name, joint, box));
@@ -116,6 +126,26 @@ public final class YsmGeometry {
             }
         }
         return new YsmGeometry(parts, nodes);
+    }
+
+    // 部分模型的脚骨只是远端定位器，鞋底实际绑在小腿上。只取穿过腿轴的贴地短盒。
+    private static @Nullable OrientedBox findSole(List<CubeLegacyProto> cubes, AABB shin) {
+        double width = shin.getXsize();
+        double tolerance = width / 8;
+        var ankle = shin.getBottomCenter().add(0, tolerance, 0);
+        double midY = shin.getCenter().y;
+        OrientedBox best = null;
+        for (var cube : cubes) {
+            var part = cube(cube);
+            if (part == null) continue;
+            var bounds = part.bounds();
+            if (!part.contains(ankle) || Math.abs(bounds.minY - shin.minY) > tolerance
+                    || bounds.maxY > midY || bounds.getYsize() < tolerance
+                    || bounds.getXsize() < width / 2 || bounds.getXsize() > width * 1.5
+                    || bounds.getZsize() < width || bounds.getZsize() > width * 2) continue;
+            if (best == null || bounds.getXsize() > best.bounds().getXsize()) best = part;
+        }
+        return best;
     }
 
     private static boolean isSkull(AABB actual, AABB estimated) {
@@ -135,8 +165,12 @@ public final class YsmGeometry {
             if (best == null || closerToCore(candidate, best, pivot)) best = candidate;
         }
         if (best != null || mesh == null || Math.min(mesh.getXsize(), Math.min(mesh.getYsize(), mesh.getZsize())) <= 1e-5) return best;
-        var c = mesh.getCenter();
-        return OrientedBox.cube(c.x, c.y, c.z, mesh.getXsize() / 2, mesh.getYsize() / 2, mesh.getZsize() / 2);
+        return fromBounds(mesh);
+    }
+
+    private static OrientedBox fromBounds(AABB bounds) {
+        var c = bounds.getCenter();
+        return OrientedBox.cube(c.x, c.y, c.z, bounds.getXsize() / 2, bounds.getYsize() / 2, bounds.getZsize() / 2);
     }
 
     private static boolean closerToCore(OrientedBox candidate, OrientedBox current, Vec3 pivot) {
@@ -217,6 +251,7 @@ public final class YsmGeometry {
             if (Math.min(vector.x, Math.min(vector.y, vector.z)) < 0.85f || Math.max(vector.x, Math.max(vector.y, vector.z)) > 1.25f
                     || volume < 0.97f * vector.x * vector.y * vector.z) return false;
             var part = parts.get(i);
+            if (i > 0 && part.name.equals(parts.get(i - 1).name) && !matrix.equals(received[i - 1])) return false;
             var pivot = nodes.get(part.name).pivot;
             vector.set(pivot.x, pivot.y, pivot.z);
             expected[i].transformPosition(vector, reference);
