@@ -27,7 +27,7 @@ import static io.zershyan.sccore.api.animation.clip.AnimationClip.Joint.*;
 @PrefixGameTestTemplate(false)
 public final class YsmHitboxGameTests {
     // GameTestServer 不按 20 TPS 限速，首次转换内置模型的耗时不能按普通游戏刻估算。
-    private static final int MODEL_TIMEOUT = 100_000;
+    private static final int MODEL_TIMEOUT = 300_000;
 
     @GameTest(templateNamespace = SCCore.MODID, template = "cinematics_test", timeoutTicks = MODEL_TIMEOUT)
     public static void ysmModelGeometry(GameTestHelper test) {
@@ -69,7 +69,7 @@ public final class YsmHitboxGameTests {
         var info = player.getData(YsmAttachments.MODEL_INFO);
         info.setDisabled(false);
         var sequence = test.startSequence();
-        for (String outfit : List.of("07_jk", "11_salesperson", "18_wedding")) {
+        for (String outfit : List.of("07_jk", "11_salesperson", "18_wedding", "17_mini")) {
             var location = CatalogLocation.parse("builtin:wine_fox/" + outfit);
             sequence.thenWaitUntil(() -> {
                 var source = ServerModelService.current().flatMap(ServerModelService::catalog)
@@ -81,6 +81,17 @@ public final class YsmHitboxGameTests {
                 if (sample == null) throw new GameTestAssertException("未解析酒狐：" + outfit);
                 var shape = sample.shape();
                 test.assertTrue(shape.boxes().size() >= 10 && shape.boxes().size() <= 15, "服饰被当作独立实体部件：" + outfit);
+                var geometry = (YsmGeometry) sample.model();
+                for (var joint : List.of(LEFT_FOOT, RIGHT_FOOT)) {
+                    var foot = geometry.parts().stream().filter(part -> part.joint() == joint).findFirst()
+                            .orElseThrow(() -> new GameTestAssertException("未解析脚部：" + outfit + " / " + joint));
+                    var box = shape.boxes().get(geometry.parts().indexOf(foot)).bounds();
+                    test.assertTrue(Math.abs(box.minY) < 0.05 && box.getYsize() > 0.02, "脚部偏离地面：" + box);
+                }
+                if (outfit.equals("17_mini")) {
+                    test.assertTrue(shape.bounds().getYsize() < 1.2 && shape.bounds().getZsize() < 0.3, "迷你模型被无效定位器拉长");
+                    return;
+                }
                 test.assertTrue(shape.bounds().getZsize() < 0.4 && shape.bounds().getYsize() > 1.5, "衣物外沿或身高异常：" + outfit);
                 var waist = new Vec3(0, 0.95, 0);
                 var chest = new Vec3(0, 1.2, 0);
