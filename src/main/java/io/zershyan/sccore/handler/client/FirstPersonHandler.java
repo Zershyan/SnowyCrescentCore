@@ -1,5 +1,6 @@
 package io.zershyan.sccore.handler.client;
 
+import io.zershyan.sccore.features.animation.client.CameraTransition;
 import io.zershyan.sccore.features.animation.client.FirstPersonAim;
 import io.zershyan.sccore.features.animation.client.HeadLook;
 import io.zershyan.sccore.features.animation.client.PlayerPoseFrames;
@@ -32,8 +33,8 @@ public final class FirstPersonHandler {
     private static @Nullable FirstPersonRenderer wide;
     private static @Nullable FirstPersonRenderer slim;
     private static @Nullable FirstPersonRenderer renderer;
-    private static @Nullable View pending;
-    private static boolean handsDrawn;
+    private static @Nullable Vec3 pending;
+    private static boolean hideHands;
 
     public static void rebuildRenderers(EntityRendererProvider.Context context) {
         reset();
@@ -46,11 +47,11 @@ public final class FirstPersonHandler {
         gameBus.addListener(EventPriority.HIGHEST, HeadLook::camera);
         gameBus.addListener((RenderFrameEvent.Pre event) -> clearFrame());
         gameBus.addListener(EventPriority.HIGHEST, (RenderHandEvent event) -> {
-            if (handsDrawn) event.setCanceled(true);
+            if (hideHands) event.setCanceled(true);
         });
         gameBus.addListener(FirstPersonHandler::render);
-        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> disconnect());
-        gameBus.addListener((ClientPlayerNetworkEvent.Clone event) -> disconnect());
+        gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> resetCamera());
+        gameBus.addListener((ClientPlayerNetworkEvent.Clone event) -> resetCamera());
     }
 
     private static void toggle(ClientTickEvent.Post event) {
@@ -71,11 +72,12 @@ public final class FirstPersonHandler {
     public static void clearFrame() {
         FirstPersonAim.clear();
         pending = null;
-        handsDrawn = false;
+        hideHands = false;
     }
 
-    private static void disconnect() {
+    public static void resetCamera() {
         HeadLook.reset();
+        CameraTransition.reset();
         reset();
     }
 
@@ -108,12 +110,18 @@ public final class FirstPersonHandler {
         if (renderer == null) return null;
         boolean sourcePass = CinematicController.INSTANCE.capturingTransitionSource();
         float frameTicks = minecraft.isPaused() || sourcePass ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
-        pending = renderer.prepare(player, camera, partial, frameTicks, sourcePass);
-        return pending;
+        var view = renderer.prepare(player, camera, partial, frameTicks, sourcePass);
+        pending = view == null ? null : view.position();
+        return view;
+    }
+
+    public static void followCamera(Camera camera) {
+        pending = camera.getPosition();
+        hideHands = camera.isDetached();
     }
 
     public static void captureAim(Camera camera, Matrix4fc projection, Matrix4fc view) {
-        if (pending != null && pending.position().equals(camera.getPosition()) && !CinematicClientHandler.controlsCamera()) {
+        if (camera.getPosition().equals(pending) && !CinematicClientHandler.controlsCamera()) {
             FirstPersonAim.capture(camera, projection, view);
         }
     }
@@ -126,11 +134,12 @@ public final class FirstPersonHandler {
         var player = minecraft.player;
         if (camera != minecraft.gameRenderer.getMainCamera()) return;
         // 自由相机可能中止 Camera.setup；只消费当前帧仍属于本模组的镜头。
-        var view = pending;
+        var position = pending;
         pending = null;
-        if (view != null && camera.isDetached() && CinematicClientHandler.controlsCamera()) return;
+        if (position != null && camera.isDetached()
+                && (CinematicClientHandler.controlsCamera() || position.equals(camera.getPosition()))) return;
         boolean cinematic = CinematicClientHandler.localEyes();
-        if (view == null || player == null || !cinematic && !view.position().equals(camera.getPosition())
+        if (position == null || player == null || !cinematic && !position.equals(camera.getPosition())
                 || !active(minecraft, camera, player, cinematic)) {
             reset();
             return;
@@ -139,6 +148,6 @@ public final class FirstPersonHandler {
         var buffers = minecraft.renderBuffers().bufferSource();
         var stack = event.getPoseStack();
         PlayerPoseFrames.render(player, camera, stack, buffers, camera.getPartialTickTime(),
-                () -> handsDrawn = body.drawBody(player, camera, stack, buffers));
+                () -> hideHands = body.drawBody(player, camera, stack, buffers));
     }
 }
