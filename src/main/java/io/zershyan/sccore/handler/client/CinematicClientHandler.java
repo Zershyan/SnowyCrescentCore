@@ -48,7 +48,8 @@ public final class CinematicClientHandler {
         gameBus.addListener(CinematicClientHandler::fogColor);
         gameBus.addListener(CinematicClientHandler::fogDistance);
         gameBus.addListener((RenderHandEvent event) -> {
-            if (CONTROLLER.hideHand() || AnimationCamera.active()) event.setCanceled(true);
+            var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            if (CONTROLLER.hideHand() || camera.isDetached() && AnimationCamera.active()) event.setCanceled(true);
         });
         gameBus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             CinematicEditorClient.disconnect();

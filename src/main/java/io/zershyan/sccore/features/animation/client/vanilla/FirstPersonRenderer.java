@@ -61,7 +61,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         displayed.approach(REST, 1);
     }
 
-    public @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks, boolean sourcePass) {
+    public float prepareBody(LocalPlayer player, float partial, float frameTicks, boolean sourcePass) {
         if (player != owner) reset();
         owner = player;
         origin = player.getPosition(partial);
@@ -81,6 +81,11 @@ public final class FirstPersonRenderer extends PlayerRenderer {
             body.popPose();
         }
         animation.root(body);
+        return bodyYaw;
+    }
+
+    public @Nullable FirstPersonHandler.View prepare(LocalPlayer player, Camera camera, float partial, float frameTicks, boolean sourcePass) {
+        float bodyYaw = prepareBody(player, partial, frameTicks, sourcePass);
         body.pushPose();
         try {
             animation.head(body);
@@ -136,7 +141,7 @@ public final class FirstPersonRenderer extends PlayerRenderer {
         return bodyYaw;
     }
 
-    private static Vec3 clip(LocalPlayer player, Vec3 start, Vec3 end) {
+    public static Vec3 clip(LocalPlayer player, Vec3 start, Vec3 end) {
         var hit = player.level().clip(new ClipContext(start, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player));
         if (hit.getType() == HitResult.Type.MISS) return end;
         var offset = hit.getLocation().subtract(start);

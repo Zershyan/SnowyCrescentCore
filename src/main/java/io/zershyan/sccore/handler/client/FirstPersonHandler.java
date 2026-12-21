@@ -34,6 +34,7 @@ public final class FirstPersonHandler {
     private static @Nullable FirstPersonRenderer slim;
     private static @Nullable FirstPersonRenderer renderer;
     private static @Nullable Vec3 pending;
+    private static @Nullable CameraTransition.Frame transition;
     private static boolean hideHands;
 
     public static void rebuildRenderers(EntityRendererProvider.Context context) {
@@ -72,6 +73,7 @@ public final class FirstPersonHandler {
     public static void clearFrame() {
         FirstPersonAim.clear();
         pending = null;
+        transition = null;
         hideHands = false;
     }
 
@@ -91,7 +93,11 @@ public final class FirstPersonHandler {
         return camera.getEntity() == player && minecraft.getCameraEntity() == player
                 && minecraft.level == player.level() && !camera.isDetached()
                 && player.isAlive() && !player.isSleeping() && !player.isSpectator()
-                && (cinematic || minecraft.options.getCameraType().isFirstPerson() && ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get());
+                && (cinematic || ClientConfig.SPEC.isLoaded() && ClientConfig.realFirstPerson.get());
+    }
+
+    private static float frameTicks(Minecraft minecraft) {
+        return minecraft.isPaused() ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
     }
 
     public static @Nullable View setup(Camera camera, float partial, boolean cinematic) {
@@ -109,15 +115,22 @@ public final class FirstPersonHandler {
         }
         if (renderer == null) return null;
         boolean sourcePass = CinematicController.INSTANCE.capturingTransitionSource();
-        float frameTicks = minecraft.isPaused() || sourcePass ? 0 : minecraft.getTimer().getRealtimeDeltaTicks();
-        var view = renderer.prepare(player, camera, partial, frameTicks, sourcePass);
+        var view = renderer.prepare(player, camera, partial, sourcePass ? 0 : frameTicks(minecraft), sourcePass);
         pending = view == null ? null : view.position();
         return view;
     }
 
-    public static void followCamera(Camera camera) {
+    public static boolean firstPerson(boolean configured) {
+        return transition == null ? configured : !transition.detached();
+    }
+
+    public static void followCamera(Camera camera, CameraTransition.Frame frame, boolean leavingEyes) {
+        // 离开眼位前仍要准备身体和持物，但不再用头骨覆盖已混合的画面。
+        if (leavingEyes && renderer != null && camera.getEntity() instanceof LocalPlayer player) {
+            renderer.prepareBody(player, camera.getPartialTickTime(), frameTicks(Minecraft.getInstance()), false);
+        }
+        transition = frame;
         pending = camera.getPosition();
-        hideHands = camera.isDetached();
     }
 
     public static void captureAim(Camera camera, Matrix4fc projection, Matrix4fc view) {

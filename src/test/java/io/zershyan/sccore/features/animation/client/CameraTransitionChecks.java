@@ -5,6 +5,8 @@ import io.zershyan.sccore.api.animation.clip.AnimationClip;
 import io.zershyan.sccore.features.animation.AnimationTimeline;
 import io.zershyan.sccore.features.animation.client.CameraTransition.Frame;
 import io.zershyan.sccore.features.animation.client.vanilla.HeadCameraTransform;
+import io.zershyan.sccore.handler.client.FirstPersonHandler;
+import net.minecraft.client.Camera;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -24,6 +26,7 @@ final class CameraTransitionChecks {
             release(front, 0.75f);
         }
         eyeHandoff();
+        newObstacle();
         interrupt();
         orbit();
         cameraKeys();
@@ -108,9 +111,37 @@ final class CameraTransitionChecks {
         check(!near.detached() && near.radius() < 0.2, "掉帧时瞬移到了角色背后");
         var away = transition.advance(rear, false, 0.75f, OPEN);
         check(away.detached(), "已离开头部却还在使用眼位拾取");
+        var camera = new Camera();
+        FirstPersonHandler.followCamera(camera, near, true);
+        check(FirstPersonHandler.firstPerson(false), "镜头尚未离开眼位，地图手部提前消失");
+        FirstPersonHandler.followCamera(camera, away, false);
+        check(!FirstPersonHandler.firstPerson(true), "回到眼位前提前显示了屏幕手部");
+        FirstPersonHandler.clearFrame();
+        check(FirstPersonHandler.firstPerson(true) && !FirstPersonHandler.firstPerson(false), "交接状态泄漏到下一帧");
         check(transition.advance(eyes, true, 1, OPEN) == away, "中断离开时没有延续实际镜头");
         check(transition.advance(eyes, false, 0.75f, OPEN).detached(), "回程过早切换到眼位");
         check(!transition.advance(eyes, false, 0.75f, OPEN).detached(), "贴近头部未恢复眼位");
+    }
+
+    private static void newObstacle() {
+        var transition = new CameraTransition();
+        var eyes = new Frame(Vec3.ZERO, new HeadCameraTransform(0, 0, 0), 0, false);
+        var rear = third(35, 15);
+        transition.advance(rear, false, 1, OPEN);
+        transition.fieldOfView(70);
+        var wall = transition.advance(eyes, true, 1, offset -> offset.normalize().scale(1.4));
+        near((float) wall.offset().length(), 1.4);
+        near((float) wall.radius(), 1.4);
+        check(wall.angles().equals(rear.angles()) && wall.detached(), "新增遮挡只应缩短首帧距离");
+        near((float) transition.fieldOfView(50), 70);
+        var paused = transition.advance(eyes, false, 0, Vec3::normalize);
+        near((float) paused.radius(), 1);
+        check(transition.advance(rear, true, 0, OPEN) == paused, "中断时未沿用暂停帧的裁剪结果");
+        var close = transition.advance(eyes, true, 1, offset -> offset.scale(0.3));
+        check(!close.detached(), "首帧被墙推回头部时没有恢复眼位");
+        near((float) close.radius(), 0.3);
+        var next = transition.advance(eyes, false, 0.25f, OPEN);
+        check(next.offset().length() < close.offset().length(), "移除墙体后回镜从墙后重新开始");
     }
 
     private static void interrupt() {

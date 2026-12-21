@@ -79,7 +79,7 @@ public abstract class MixinCamera {
             setPosition(shot.position(getMaxZoom((float) shot.offset().length())));
             setRotation(shot.yaw(), shot.pitch(), shot.roll());
         }
-        var firstPerson = FirstPersonHandler.setup(camera, partial, false);
+        var firstPerson = detached ? null : FirstPersonHandler.setup(camera, partial, false);
         if (firstPerson != null) {
             setPosition(firstPerson.position());
             setRotation(firstPerson.yaw(), firstPerson.pitch(), firstPerson.roll());
@@ -87,10 +87,11 @@ public abstract class MixinCamera {
         var eyes = entity.getPosition(partial).add(0, Mth.lerp(partial, eyeHeightOld, eyeHeight), 0);
         var frame = CameraTransition.view(camera, eyes, shot, firstPerson != null, offset -> sccore$clip(eyes, offset));
         if (frame == null) return;
+        boolean leavingEyes = detached && !frame.detached();
         detached = frame.detached();
         setPosition(eyes.add(frame.offset()));
         setRotation(frame.angles().yaw(), frame.angles().pitch(), frame.angles().roll());
-        FirstPersonHandler.followCamera(camera);
+        FirstPersonHandler.followCamera(camera, frame, leavingEyes);
     }
 
     @Unique
@@ -101,6 +102,6 @@ public abstract class MixinCamera {
         setRotation((float) Math.toDegrees(Math.atan2(offset.x, -offset.z)),
                 (float) Math.toDegrees(Math.atan2(offset.y, offset.horizontalDistance())), 0);
         float limit = getMaxZoom((float) distance);
-        return limit < distance ? offset.scale(limit / distance) : offset;
+        return limit < (float) distance ? offset.scale(limit / distance) : offset;
     }
 }

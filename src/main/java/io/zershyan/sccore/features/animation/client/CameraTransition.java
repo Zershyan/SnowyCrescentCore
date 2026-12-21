@@ -2,6 +2,7 @@ package io.zershyan.sccore.features.animation.client;
 
 import io.zershyan.sccore.api.animation.clip.AnimationClip.Joint;
 import io.zershyan.sccore.features.animation.AnimationTimeline;
+import io.zershyan.sccore.features.animation.client.vanilla.FirstPersonRenderer;
 import io.zershyan.sccore.features.animation.client.vanilla.HeadCameraTransform;
 import io.zershyan.sccore.handler.client.CinematicClientHandler;
 import io.zershyan.sccore.registry.SCCAttachments;
@@ -130,7 +131,12 @@ public final class CameraTransition {
         var angles = new HeadCameraTransform(camera.getYRot(), camera.getXRot(), camera.getRoll());
         var target = new Frame(offset, angles, shot == null && camera.isDetached() ? offset.length() : 0, camera.isDetached());
         float ticks = mc.isPaused() ? 0 : mc.getTimer().getRealtimeDeltaTicks();
-        var frame = MAIN.advance(target, changed, ticks, clip);
+        var frame = MAIN.advance(target, changed, ticks, proposed -> {
+            // 原版八角采样可能让镜头中心越过墙面，先按眼位到中心的射线限距。
+            var end = eyes.add(proposed);
+            var center = FirstPersonRenderer.clip(player, eyes, end);
+            return clip.apply(center == end ? proposed : center.subtract(eyes));
+        });
         return frame == target ? null : frame;
     }
 
@@ -153,13 +159,15 @@ public final class CameraTransition {
         if (changed) {
             elapsed = progress = 0;
             startFov = lastFov;
-            startOffset = from.offset;
             orbit = from.radius > 0 && target.radius > 0 && from.angles.roll() == 0 && target.angles.roll() == 0;
             yawOffset = Mth.wrapDegrees(from.angles.yaw() - target.angles.yaw());
             pitchOffset = from.angles.pitch() - target.angles.pitch();
-            return from;
         }
-        if (!(ticks > 0)) return from;
+        if (changed || !(ticks > 0)) {
+            // 画面可以停留，玩家与遮挡物却可能已移动。
+            last = constrain(from, target, clip);
+            return last;
+        }
         elapsed += Math.min(ticks, 0.75f);
         if (elapsed >= DURATION) {
             progress = 1;
@@ -175,12 +183,21 @@ public final class CameraTransition {
         double radius = Mth.lerp(amount, from.radius, target.radius);
         var offset = from.pivot().lerp(target.pivot(), amount);
         if (radius > 0) offset = offset.add(angles.behind(radius));
-        var clipped = clip.apply(offset);
-        if (radius > 0 && clipped != offset && offset.lengthSqr() > 1e-10) radius *= clipped.length() / offset.length();
-        boolean detached = target.detached ? from.detached || !clipped.closerThan(startOffset, HEAD_CLEARANCE)
-                : from.detached && !clipped.closerThan(target.offset, HEAD_CLEARANCE);
-        last = new Frame(clipped, angles, radius, detached);
+        last = constrain(new Frame(offset, angles, radius, from.detached), target, clip);
         return last;
+    }
+
+    private Frame constrain(Frame frame, Frame target, UnaryOperator<Vec3> clip) {
+        var offset = clip.apply(frame.offset);
+        if (progress == 0) startOffset = offset;
+        boolean detached = target.detached ? frame.detached || !offset.closerThan(startOffset, HEAD_CLEARANCE)
+                : frame.detached && !offset.closerThan(target.offset, HEAD_CLEARANCE);
+        if (offset == frame.offset && detached == frame.detached) return frame;
+        double radius = frame.radius;
+        if (offset != frame.offset && radius > 0 && frame.offset.lengthSqr() > 1e-10) {
+            radius *= offset.length() / frame.offset.length();
+        }
+        return new Frame(offset, frame.angles, radius, detached);
     }
 
     private HeadCameraTransform blend(HeadCameraTransform from, HeadCameraTransform to, float amount) {
